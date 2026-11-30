@@ -24,7 +24,7 @@ from leadgen.steps.export import confirm, run_export  # noqa: E402
 from leadgen.steps.maintenance import approve_rest  # noqa: E402
 from leadgen.store import ClickHouseStore  # noqa: E402
 
-from ..tests.conftest import SQUARE, FakeCapturer, FakeProvider, _cfg_rows, crawler  # noqa: E402
+from ..tests.conftest import SQUARE, FakeCapturer, FakeProvider, _cfg_rows, crawler, load_test_config  # noqa: E402
 from ..tests.test_flow import ITEMS  # noqa: E402
 
 DBT_DIR = Path(__file__).resolve().parents[3] / "transf_dbt"
@@ -36,10 +36,7 @@ def ch():
     for db in ddl.DB.values():
         st.command(f"DROP DATABASE IF EXISTS {db}")
     st.init()
-    seed_loader.load_csv_seeds(st, "test")
-    typed = {t: seed_loader.typed_rows(t, [{k: (str(v) if v is not None else None) for k, v in r.items()}
-                                           for r in rows]) for t, rows in _cfg_rows().items()}
-    seed_loader.load(st, typed, "test-excel", "test", "synthetic")
+    load_test_config(st)
     st.insert("reference_geo", [{"source": "TEST", "country": "AT", "version": "1", "admin_level": "SUBREGION",
                                  "admin_code": "501", "admin_name": "Salzburg(Stadt)",
                                  "geometry_json": json.dumps(SQUARE)}])

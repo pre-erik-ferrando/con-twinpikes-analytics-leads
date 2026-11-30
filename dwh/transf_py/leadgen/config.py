@@ -201,6 +201,8 @@ REQUIRED_PARAMETERS = (
     "cost_approval_threshold_usd", "cost_overrun_ratio", "apify_max_total_charge_usd", "apify_price_per_place_usd",
     "customer_extract_max_age_days", "llm_provider", "llm_model", "llm_price_in_per_mtok", "llm_price_out_per_mtok",
     "llm_price_cache_read_per_mtok", "llm_price_cache_write_per_mtok", "llm_batch_discount",
+    "llm_check_model", "llm_check_price_in_per_mtok", "llm_check_price_out_per_mtok",
+    "llm_check_price_cache_read_per_mtok", "llm_check_price_cache_write_per_mtok",
     "render_price_per_page_usd")
 
 

@@ -33,6 +33,20 @@ class Prices:
                    need("llm_price_cache_read_per_mtok"), need("llm_price_cache_write_per_mtok"),
                    need("llm_batch_discount"), need("render_price_per_page_usd"))
 
+    @classmethod
+    def check_from_config(cls, cfg) -> "Prices":
+        """The same, with the model prices of the second check's model (llm_check_price_*)."""
+        base = cls.from_config(cfg)
+        def need(name: str) -> float:
+            v = cfg.param(name)
+            if v is None:
+                raise ValueError(f"run parameter {name} is missing in biz_cfg_run_parameter")
+            return float(v)
+        base.llm_in_per_mtok, base.llm_out_per_mtok = need("llm_check_price_in_per_mtok"), need("llm_check_price_out_per_mtok")
+        base.llm_cache_read_per_mtok = need("llm_check_price_cache_read_per_mtok")
+        base.llm_cache_write_per_mtok = need("llm_check_price_cache_write_per_mtok")
+        return base
+
 
 def capture_cost(n_queries: int, max_places: int, prices: Prices) -> float:
     """Upper bound: every query returns its cap."""
@@ -56,26 +70,36 @@ def llm_cost(n_requests: int, input_tokens_per_request: int, output_tokens_per_r
 EST_SYSTEM_TOKENS = 3500            # the system prompt, read from the prompt cache after the first request
 EST_USER_OVERHEAD_TOKENS = 800      # the user message around the website content
 EST_OUTPUT_TOKENS = 1200
+EST_CHECK_SYSTEM_TOKENS = 300       # the second check's system prompt
+EST_CHECK_OUTPUT_TOKENS = 300       # its answer, reasoning included
 
 
 def enrich_estimate(cfg, n_requests: int, mode: str) -> float:
     """Upper bound of the model cost of enriching n leads: every website fills its token budget."""
-    tokens = int(cfg.param("token_budget_per_domain", 30000)) + EST_SYSTEM_TOKENS + EST_USER_OVERHEAD_TOKENS
-    return llm_cost(n_requests, tokens, EST_OUTPUT_TOKENS, mode, Prices.from_config(cfg),
-                    cached_system_tokens=EST_SYSTEM_TOKENS)
+    content = int(cfg.param("token_budget_per_domain", 30000)) + EST_USER_OVERHEAD_TOKENS
+    return round(llm_cost(n_requests, content + EST_SYSTEM_TOKENS, EST_OUTPUT_TOKENS, mode, Prices.from_config(cfg),
+                          cached_system_tokens=EST_SYSTEM_TOKENS) + check_estimate(cfg, n_requests, content), 2)
 
 
-def llm_actual_cost(usages: list[dict], prices: Prices) -> float:
+def check_estimate(cfg, n_requests: int, content_tokens: int) -> float:
+    """The second check (always DIRECT), as if every lead came out VALID."""
+    return llm_cost(n_requests, content_tokens + EST_CHECK_SYSTEM_TOKENS, EST_CHECK_OUTPUT_TOKENS, "DIRECT",
+                    Prices.check_from_config(cfg))
+
+
+def llm_actual_cost(usages: list[dict], prices: Prices, check_prices: Prices | None = None) -> float:
     """What the model calls of a run cost, from the usage the provider returned. Each usage:
     input_tokens (uncached), cache_read_tokens, cache_write_tokens, output_tokens and the mode of its call (BATCH at the
-    batch discount). Reused answers from earlier runs are not calls, so they are not here."""
+    batch discount). Reused answers from earlier runs are not calls, so they are not here. Second-check calls
+    (custom_id k...) are priced with check_prices."""
     total = 0.0
     for u in usages:
-        c = (int(u.get("input_tokens") or 0) * prices.llm_in_per_mtok
-             + int(u.get("cache_read_tokens") or 0) * prices.llm_cache_read_per_mtok
-             + int(u.get("cache_write_tokens") or 0) * prices.llm_cache_write_per_mtok
-             + int(u.get("output_tokens") or 0) * prices.llm_out_per_mtok) / 1e6
-        total += c * (prices.batch_discount if u.get("mode") == "BATCH" else 1.0)
+        prices_u = check_prices if check_prices and str(u.get("custom_id") or "").startswith("k") else prices
+        c = (int(u.get("input_tokens") or 0) * prices_u.llm_in_per_mtok
+             + int(u.get("cache_read_tokens") or 0) * prices_u.llm_cache_read_per_mtok
+             + int(u.get("cache_write_tokens") or 0) * prices_u.llm_cache_write_per_mtok
+             + int(u.get("output_tokens") or 0) * prices_u.llm_out_per_mtok) / 1e6
+        total += c * (prices_u.batch_discount if u.get("mode") == "BATCH" else 1.0)
     return round(total, 4)
 
 

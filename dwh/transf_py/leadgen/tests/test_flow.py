@@ -9,7 +9,8 @@ import pytest
 
 from leadgen import ddl, prompt, seed_loader
 from leadgen.loaders import load_customers
-from leadgen.state import RunContext, current_validations, published_ids
+from leadgen.llm import LLMResult
+from leadgen.state import RunContext, current_validations, latest, published_ids
 from leadgen.steps import maintenance
 from leadgen.steps.capture import CaptureRequest, RunFailed, run_capture, run_import_list
 from leadgen.steps.enrich import EnrichRequest, resume_enrich, run_enrich
@@ -754,3 +755,63 @@ def test_a_lead_exported_before_a_merge_is_not_exported_again(store, tmp_path):
                                             "reason": "SAME_PHONE", "run_id": "t"}])   # a later capture merges them
     assert b in published_ids(store, "AT")
     assert run_export(store, ctx.capture_batch_id, "ops", tmp_path)[1]["exported"] == 0
+
+
+# --------------------------------------------------------------------------- second check (TWP, 30-11-2026)
+class FakeChecker:
+    name = "FAKE"
+
+    def __init__(self, no=(), fail=False, model="fake-small"):
+        self.no, self.fail, self.sent, self.model = set(no), fail, [], model
+
+    def send_direct(self, reqs, max_tokens, concurrency):
+        out = []
+        for r in reqs:
+            self.sent.append(r)
+            bid = int(r.custom_id.split("_")[0][1:])
+            text = "not json" if self.fail else json.dumps(
+                {"verdict": "NO" if bid in self.no else "YES", "reason": "Sells garden furniture."})
+            out.append(LLMResult(r.custom_id, "SUCCEEDED", text=text, stop_reason="end_turn",
+                                 input_tokens=500, output_tokens=50))
+        return out
+
+
+def _web(store):
+    return {r["business_id"]: r for r in latest(store.select("web_validation_out"), ("business_id",)).values()}
+
+
+def test_second_check_turns_a_no_into_not_valid_and_keeps_a_yes(store, tmp_path):
+    _customers(store, tmp_path)
+    ctx, _ = _capture(store)
+    first = FakeChecker()
+    run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops"), None, first)
+    valid = [b for b, r in _web(store).items() if r["validation"] == "VALID"]
+    assert valid and len(first.sent) == len(valid)                    # only VALID leads are checked
+    assert all("CANDIDATE CUSTOMERS" not in r.user and "WEBSITE CONTENT" in r.user for r in first.sent)
+
+    no = valid[0]
+    run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops", reread=True),
+               None, FakeChecker(no={no}, model="fake-small-2"))    # another model: not reused
+    web = _web(store)
+    assert web[no]["validation"] == "NOT_VALID" and web[no]["company_type"] is None
+    assert web[no]["validation_reason_text"] == "Second check: Sells garden furniture."
+    assert all(web[b]["validation"] == "VALID" for b in valid[1:])
+
+
+def test_second_check_answers_are_reused(store, tmp_path):
+    _customers(store, tmp_path)
+    ctx, _ = _capture(store)
+    run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops"), None, FakeChecker())
+    again = FakeChecker()
+    run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops", reread=True), None, again)
+    assert again.sent == []
+
+
+def test_second_check_failure_leaves_the_lead_valid_with_a_warning(store, tmp_path):
+    _customers(store, tmp_path)
+    ctx, _ = _capture(store)
+    bad = FakeChecker(fail=True)
+    ectx, _ = run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops"), None, bad)
+    valid = [b for b, r in _web(store).items() if r["validation"] == "VALID"]
+    assert valid and len(bad.sent) == 2 * len(valid)                  # one retry
+    assert any("second check failed" in line for line in ectx.log)

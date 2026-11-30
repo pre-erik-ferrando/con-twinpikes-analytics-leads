@@ -6,7 +6,10 @@ Soft signals only produce candidates: normalized name (exact on either key), or 
 >= NAME_FUZZY threshold with at least one distinctive word in common.
 
 A candidate is confirmed without the model when the name is exact, or similarity >= NAME_CONFIRM with a
-distinctive word, AND the postal code or the city coincide. Coordinates never confirm alone; with
+distinctive word, AND the postal code or the city coincide. NAME_CONTAINED confirms too, never makes a
+candidate: the customer's name has at least two distinctive words, all of them in the lead's name ('Max und
+Michi' in 'Max und Michi - Poolbau', 76 on token_sort_ratio), and the postal code or the city coincide.
+With one word ('J&S Gartengestaltung' -> 'gartengestaltung') any gardener elsewhere would contain it. Coordinates never confirm alone; with
 ADDRESS precision and an active COORDINATES rule they count as "same location".
 The rest go to the model with the web analysis: at most max_candidates_per_request, C1..Cn.
 When in doubt, the business is set aside: UNSURE counts as customer.
@@ -101,7 +104,7 @@ def reason_text(signal: str, c: Customer, verdict: str | None = None) -> str:
 
 
 DEFAULT_SIGNALS = ("VAT", "REGISTER", "PHONE", "DOMAIN", "FLUIDRA_ENTITY", "NAME_EXACT", "NAME_FUZZY",
-                   "NAME_CONFIRM")
+                   "NAME_CONTAINED", "NAME_CONFIRM")
 
 
 @dataclass
@@ -186,7 +189,7 @@ def match(lead: LeadFacts, index: CustomerIndex | None, mc: MatchConfig) -> Matc
     # Soft signals -> candidates
     lead_tokens = distinctive_tokens(lead.name_key_ae, mc.stopwords) | distinctive_tokens(lead.name_key_a,
                                                                                             mc.stopwords)
-    scored: list[tuple[float, bool, Customer]] = []
+    scored: list[tuple[float, bool, Customer]] = []      # (similarity, strong: exact or contained here, customer)
     for c in index.customers:
         if c.country != lead.country:
             continue
@@ -194,16 +197,20 @@ def match(lead: LeadFacts, index: CustomerIndex | None, mc: MatchConfig) -> Matc
         if exact and "NAME_EXACT" in mc.active_signals:
             scored.append((sim, True, c))
             continue
+        c_tokens = distinctive_tokens(c.name_key_ae, mc.stopwords) | distinctive_tokens(c.name_key_a, mc.stopwords)
+        if ("NAME_CONTAINED" in mc.active_signals and len(c_tokens) >= 2 and c_tokens <= lead_tokens
+                and _same_location(lead, c, mc)):
+            scored.append((sim, True, c))
+            continue
         if "NAME_FUZZY" in mc.active_signals and sim >= mc.fuzzy_threshold:
-            c_tokens = distinctive_tokens(c.name_key_ae, mc.stopwords) | distinctive_tokens(c.name_key_a, mc.stopwords)
             if lead_tokens & c_tokens:
                 scored.append((sim, False, c))
     if not scored:
         return MatchResult(lead.business_id, "NO_MATCH")
 
     scored.sort(key=lambda x: (-x[0], x[2].customer_code))
-    for sim, exact, c in scored:          # confirmation without the model
-        if (exact or sim >= mc.confirm_threshold) and _same_location(lead, c, mc):
+    for sim, strong, c in scored:         # confirmation without the model
+        if (strong or sim >= mc.confirm_threshold) and _same_location(lead, c, mc):
             return MatchResult(lead.business_id, "CUSTOMER", "NAME_CONFIRM", c, similarity=sim,
                                reason_text=reason_text("NAME_CONFIRM", c))
     kept = scored[:mc.max_candidates]

@@ -248,6 +248,27 @@ class TestMatching:
         assert apply_verdicts(r, {"C1": "DIFFERENT"}).outcome == "NO_MATCH"
         assert apply_verdicts(r, {}).outcome == "CUSTOMER"                 # missing verdict = UNSURE = customer
 
+    def test_contained_name_and_same_postal_code_confirms(self):
+        # the real miss (Rosenheim, 25-11): token_sort_ratio 76, below NAME_FUZZY
+        idx = CustomerIndex([_cust("500113022", "MAX UND MICHI", postal_code="83101")])
+        r = match(self.lead("Max und Michi - Poolbau", postal_code="83101"), idx, self.MC)
+        assert (r.outcome, r.signal) == ("CUSTOMER", "NAME_CONFIRM")
+
+    def test_contained_name_elsewhere_is_no_candidate(self):
+        idx = CustomerIndex([_cust("1", "Max und Michi", postal_code="83101")])
+        r = match(self.lead("Max und Michi Poolservice", postal_code="10115"), idx, self.MC)
+        assert r.outcome == "NO_MATCH"
+
+    def test_contained_needs_two_customer_words(self):
+        # the false customers of the 30-11 rematch: one generic word, contained in any gardener's name
+        idx = CustomerIndex([_cust("1", "J&S Gartengestaltung", postal_code="83556")])
+        assert match(self.lead("Gartengestaltung Christoph Achatz", postal_code="83556"), idx, self.MC).outcome \
+            == "NO_MATCH"
+
+    def test_contained_needs_every_customer_word(self):
+        idx = CustomerIndex([_cust("1", "Max Huber", postal_code="83101")])
+        assert match(self.lead("Max Poolbau", postal_code="83101"), idx, self.MC).outcome == "NO_MATCH"
+
     def test_no_extract(self):
         assert match(self.lead("x"), None, self.MC).outcome == "NO_EXTRACT"
 
@@ -347,6 +368,23 @@ def test_actual_cost_counts_cache_writes():
     assert cost.llm_actual_cost([first], p) - cost.llm_actual_cost([{**first, "cache_write_tokens": 0}], p) \
         == pytest.approx(3500 * p.llm_cache_write_per_mtok / 1e6, abs=1e-4)
     assert cost.llm_actual_cost([first], p) > cost.llm_actual_cost([base], p)
+
+
+def test_check_calls_use_the_check_prices():
+    main = cost.Prices(0.007, 2.0, 10.0, 0.10, 2.5, 0.5, 0.0)
+    small = cost.Prices(0.007, 0.2, 1.0, 0.01, 0.25, 0.5, 0.0)
+    u = {"input_tokens": 1_000_000, "output_tokens": 0, "mode": "DIRECT"}
+    assert cost.llm_actual_cost([{**u, "custom_id": "b1_v3-x"}, {**u, "custom_id": "k1_vcheck-y"}], main, small) \
+        == pytest.approx(2.2)
+
+
+def test_check_user_message_drops_the_candidates():
+    from leadgen import prompt
+    main = prompt.user_message({"name": "X"}, [{"ref": "C1", "name": "Y"}], "OK", "complete", [], [],
+                               [("P1", "https://x.at", "Pools")])
+    out = prompt.check_user_message(main)
+    assert "CANDIDATE CUSTOMERS" not in out and "C1" not in out
+    assert out.startswith("BUSINESS\nName: X") and '<page id="P1"' in out
 
 
 def test_dotenv_drops_inline_comments(tmp_path, monkeypatch):

@@ -29,12 +29,12 @@ términos, categorías ni reglas de título; no hay área o término; un área n
 tiene idioma; un factor de puntuación no tiene todos sus tramos; los umbrales del Rating no crecen; un
 valor está fuera de su dominio; una regla SUBSTRING tiene menos de seis letras; falta uno de los
 parámetros que gastan o protegen dinero (umbral y margen de aprobación, tope de Apify, precios, proveedor
-y modelo, antigüedad del extracto: `REQUIRED_PARAMETERS` en `config.py`), que el código no suple con un
+y modelo, también los de la segunda comprobación (`llm_check_*`), antigüedad del extracto: `REQUIRED_PARAMETERS` en `config.py`), que el código no suple con un
 valor propio. Avisa sin bloquear de
 subregiones sin cuadrante, marcas sin grupo y países sin lista de marcas propia.
 
 ## Parámetros técnicos
 
 `biz_cfg_run_parameter` (anexo B.22 con los cambios de la revisión): topes de gasto, límites del
-rastreo, presupuesto de tokens, modelo, modos de envío, umbral de aprobación de coste (10 USD),
+rastreo, presupuesto de tokens, modelo y modelo de la segunda comprobación (`llm_check_model`), modos de envío, umbral de aprobación de coste (10 USD),
 antigüedad del extracto (7 días, definición v3.3), referencia de reseñas provisional (34,8 y 10,5, Austria).

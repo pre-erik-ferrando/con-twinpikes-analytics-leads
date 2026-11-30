@@ -66,6 +66,9 @@ Tras cambiar un modelo dbt (por ejemplo, la puntuación), `python leadgen.py dbt
 Lo que `reprocess` deja dentro por primera vez (por ejemplo, tras pasar una categoría a INCLUDE) no tiene
 web ni modelo: `enrich --capture-batch cb_…` lo enriquece. Un lead ya enriquecido no vuelve al modelo: tras
 cambiar el prompt, `enrich --capture-batch cb_… --reread` (cuesta lo mismo que enriquecer la tanda otra vez).
+Cada lead VALID pasa por una segunda comprobación (modelo `llm_check_model`): si dice
+que la empresa no vende productos de piscina ni construye, instala, repara o mantiene piscinas, el lead queda
+NOT_VALID («Second check: …»).
 
 ## Seguimiento
 

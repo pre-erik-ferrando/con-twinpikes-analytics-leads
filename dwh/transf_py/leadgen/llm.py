@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Protocol
 
-from .prompt import OUTPUT_SCHEMA
+from .prompt import CHECK_SCHEMA, OUTPUT_SCHEMA
 
 
 @dataclass
@@ -69,10 +69,12 @@ class Provider(Protocol):
 class AnthropicProvider:
     name = "ANTHROPIC"
 
-    def __init__(self, model: str, effort: str = "low", use_fallbacks: bool = True, client=None):
+    def __init__(self, model: str, effort: str = "low", use_fallbacks: bool = True, client=None,
+                 schema: dict | None = None, schema_name: str = "lead_analysis"):
         import anthropic
 
         self.model, self.effort, self.use_fallbacks = model, effort, use_fallbacks
+        self.schema, self.schema_name = schema or OUTPUT_SCHEMA, schema_name
         self.client = client or anthropic.Anthropic()
         self._anthropic = anthropic
 
@@ -85,7 +87,7 @@ class AnthropicProvider:
             "system": [{"type": "text", "text": req.system, "cache_control": {"type": "ephemeral"}}],
             "messages": [{"role": "user", "content": req.user}],
             "output_config": {"effort": self.effort,
-                              "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA}},
+                              "format": {"type": "json_schema", "schema": self.schema}},
         }
 
     @staticmethod
@@ -179,7 +181,9 @@ class OpenAIProvider:
     TERMINAL = ("completed", "failed", "expired", "cancelled")
     TAG_KEY = "leadgen_batch_id"          # batch metadata: our llm_batch id
 
-    def __init__(self, model: str, effort: str = "low", client=None):
+    def __init__(self, model: str, effort: str = "low", client=None, schema: dict | None = None,
+                 schema_name: str = "lead_analysis"):
+        self.schema, self.schema_name = schema or OUTPUT_SCHEMA, schema_name
         if client is None:
             import openai
             client = openai.OpenAI()                    # OPENAI_API_KEY from the environment
@@ -199,7 +203,7 @@ class OpenAIProvider:
             "prompt_cache_key": "leadgen-" + hashlib.sha256(req.system.encode()).hexdigest()[:16],
             "max_output_tokens": max_tokens,
             "reasoning": {"effort": self.effort},
-            "text": {"format": {"type": "json_schema", "name": "lead_analysis", "schema": OUTPUT_SCHEMA,
+            "text": {"format": {"type": "json_schema", "name": self.schema_name, "schema": self.schema,
                                 "strict": True}},
             "store": False,
         }
@@ -315,18 +319,21 @@ class OpenAIProvider:
         return res.input_tokens
 
 
-def make_provider(cfg) -> Provider:
-    provider, model = cfg.param("llm_provider"), cfg.param("llm_model")
+def make_provider(cfg, check: bool = False) -> Provider:
+    """The main analysis provider, or with check=True the second check's (llm_check_model, CHECK_SCHEMA)."""
+    model_param = "llm_check_model" if check else "llm_model"
+    provider, model = cfg.param("llm_provider"), cfg.param(model_param)
     if not provider or not model:              # required by the precheck: never a model chosen by the code
-        raise ValueError("run parameters llm_provider and llm_model are required in biz_cfg_run_parameter")
+        raise ValueError(f"run parameters llm_provider and {model_param} are required in biz_cfg_run_parameter")
     provider = provider.upper()
+    schema = {"schema": CHECK_SCHEMA, "schema_name": "pool_check"} if check else {}
     if provider == "OPENAI":
-        return OpenAIProvider(model=model, effort=cfg.param("llm_effort") or "low")
+        return OpenAIProvider(model=model, effort=cfg.param("llm_effort") or "low", **schema)
     if provider != "ANTHROPIC":
         raise NotImplementedError(f"llm_provider={provider}: ANTHROPIC or OPENAI")
     return AnthropicProvider(model=model,
                              effort=cfg.param("llm_effort") or "low",
-                             use_fallbacks=bool(cfg.param("llm_fallbacks", True)))
+                             use_fallbacks=bool(cfg.param("llm_fallbacks", True)), **schema)
 
 
 def choose_mode(requested: str, n_requests: int, direct_max: int) -> str:

@@ -194,14 +194,15 @@ def cmd(ns) -> int:
             cfg = _cfg(st, b[0]["country"], b[0]["profile"])
             ctx, summary = run_enrich(st, make_provider(cfg), _crawler(cfg),
                                       EnrichRequest(ns.capture_batch, user(ns), ns.mode, ns.max_leads, ns.reread),
-                                      PublicVatChecker.from_config(cfg))
+                                      PublicVatChecker.from_config(cfg), make_provider(cfg, check=True))
         else:
             rows = st.select("pipeline_run", {"run_id": ns.run_id})
             if not rows:
                 print(f"run {ns.run_id} not found", file=sys.stderr)
                 return 2
             cfg = _cfg(st, rows[0]["country"], rows[0]["profile"])
-            ctx, summary = resume_enrich(st, make_provider(cfg), _crawler(cfg), ns.run_id, PublicVatChecker.from_config(cfg))
+            ctx, summary = resume_enrich(st, make_provider(cfg), _crawler(cfg), ns.run_id, PublicVatChecker.from_config(cfg),
+                                         make_provider(cfg, check=True))
         show({**summary, "log": ctx.log})
         return 0
     if c == "approve-cost":

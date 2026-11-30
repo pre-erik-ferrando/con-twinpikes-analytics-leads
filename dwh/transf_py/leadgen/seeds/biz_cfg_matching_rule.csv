@@ -6,6 +6,7 @@ DE,DOMAIN,HARD,,
 DE,FLUIDRA_ENTITY,HARD,,
 DE,NAME_EXACT,SOFT,,
 DE,NAME_FUZZY,SOFT,85,token_sort_ratio and one distinctive word in common
+DE,NAME_CONTAINED,SOFT,,"[PROPUESTA] the customer's name has 2+ distinctive words, all in the lead's name, and same postal code or city: confirms"
 DE,NAME_CONFIRM,SOFT,92,confirms without the model with same postal code or city
 AT,VAT,HARD,,
 AT,REGISTER,HARD,,
@@ -14,6 +15,7 @@ AT,DOMAIN,HARD,,
 AT,FLUIDRA_ENTITY,HARD,,
 AT,NAME_EXACT,SOFT,,
 AT,NAME_FUZZY,SOFT,85,token_sort_ratio and one distinctive word in common
+AT,NAME_CONTAINED,SOFT,,"[PROPUESTA] the customer's name has 2+ distinctive words, all in the lead's name, and same postal code or city: confirms"
 AT,NAME_CONFIRM,SOFT,92,confirms without the model with same postal code or city
 CH,VAT,HARD,,
 CH,REGISTER,HARD,,
@@ -22,4 +24,5 @@ CH,DOMAIN,HARD,,
 CH,FLUIDRA_ENTITY,HARD,,
 CH,NAME_EXACT,SOFT,,
 CH,NAME_FUZZY,SOFT,85,token_sort_ratio and one distinctive word in common
+CH,NAME_CONTAINED,SOFT,,"[PROPUESTA] the customer's name has 2+ distinctive words, all in the lead's name, and same postal code or city: confirms"
 CH,NAME_CONFIRM,SOFT,92,confirms without the model with same postal code or city

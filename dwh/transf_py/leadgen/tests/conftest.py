@@ -43,16 +43,30 @@ def _cfg_rows():
         ],
         "biz_cfg_sales_owner": [{"country": "AT", "subregion_code": None, "owner_first_name": "Default",
                                  "owner_last_name": "Owner"}],
+        # the second check's model and prices are [PENDIENTE] in the seeds: test values
+        "biz_cfg_run_parameter": [
+            {"country": None, "parameter": k, "value": v, "value_type": t, "unit": None, "notes": "test"}
+            for k, v, t in (("llm_check_model", "fake-small", "STRING"), ("llm_check_price_in_per_mtok", "0.2", "FLOAT"),
+                            ("llm_check_price_out_per_mtok", "1.0", "FLOAT"),
+                            ("llm_check_price_cache_read_per_mtok", "0.02", "FLOAT"),
+                            ("llm_check_price_cache_write_per_mtok", "0.25", "FLOAT"))],
     }
+
+
+def load_test_config(st) -> None:
+    """The CSV seeds, then the Excel tabs of _cfg_rows; its run parameters replace the seeds' (overwrite)."""
+    seed_loader.load_csv_seeds(st, "test")
+    typed = {t: seed_loader.typed_rows(t, [{k: (str(v) if v is not None else None) for k, v in r.items()}
+                                           for r in rows]) for t, rows in _cfg_rows().items()}
+    params = typed.pop("biz_cfg_run_parameter")
+    seed_loader.load(st, typed, "test-excel", "test", "synthetic")
+    seed_loader.load(st, {"biz_cfg_run_parameter": params}, "test-excel", "test", "synthetic", overwrite=True)
 
 
 @pytest.fixture
 def store():
     st = ReferenceStore()       # the in-memory store, with the filter's Python reference (the engine's is SQL)
-    seed_loader.load_csv_seeds(st, "test")
-    typed = {t: seed_loader.typed_rows(t, [{k: (str(v) if v is not None else None) for k, v in r.items()}
-                                           for r in rows]) for t, rows in _cfg_rows().items()}
-    seed_loader.load(st, typed, "test-excel", "test", "synthetic")
+    load_test_config(st)
     st.insert("reference_geo", [{"source": "TEST", "country": "AT", "version": "1", "admin_level": "SUBREGION",
                                  "admin_code": "501", "admin_name": "Salzburg(Stadt)",
                                  "geometry_json": json.dumps(SQUARE)}])

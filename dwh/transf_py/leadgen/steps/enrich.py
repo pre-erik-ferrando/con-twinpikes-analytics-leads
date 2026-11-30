@@ -97,13 +97,14 @@ def _approved_usd(store, run_id: str) -> float | None:
 
 # --------------------------------------------------------------------------- entry points
 def run_enrich(store, provider: llm.Provider, crawler: Crawler | None, req: EnrichRequest,
-               vat_checker=None) -> tuple[RunContext, dict]:
+               vat_checker=None, check_provider: llm.Provider | None = None) -> tuple[RunContext, dict]:
     batch = store.select("capture_batch", {"capture_batch_id": req.capture_batch_id})
     if not batch:
         raise ValueError(f"capture batch {req.capture_batch_id} not found")
     b = batch[0]
     ctx = RunContext(store, runs.new_id("run"), "ENRICH", b["country"], b["profile"], req.requested_by,
-                     capture_batch_id=req.capture_batch_id, vat_checker=vat_checker)
+                     capture_batch_id=req.capture_batch_id, vat_checker=vat_checker,
+                     check_provider=check_provider)
     ctx.set_state("REQUESTED", request=req.__dict__)
     other = [r for r in runs.in_progress(runs.current_states(store.select("pipeline_run", {"run_type": "ENRICH"})))
              .values() if r["capture_batch_id"] == req.capture_batch_id and r["run_id"] != ctx.run_id]
@@ -142,9 +143,9 @@ def run_enrich(store, provider: llm.Provider, crawler: Crawler | None, req: Enri
 
 
 def resume_enrich(store, provider: llm.Provider, crawler: Crawler | None, run_id: str,
-                  vat_checker=None) -> tuple[RunContext, dict]:
+                  vat_checker=None, check_provider: llm.Provider | None = None) -> tuple[RunContext, dict]:
     ctx = resume_context(store, run_id)
-    ctx.vat_checker = vat_checker
+    ctx.vat_checker, ctx.check_provider = vat_checker, check_provider
     cfg = ctx.config()
     req = EnrichRequest(**ctx.request)                          # type: ignore[attr-defined]
     if ctx.state == "AWAITING_COST_APPROVAL":
@@ -270,8 +271,9 @@ def _process(ctx, cfg, provider, crawler, req, to_process, reused, approved_usd)
 
         mode = llm.choose_mode(req.llm_mode, len(new_reqs), int(p("llm_direct_max_requests", 50)))
         tokens = [prompt_tokens(r.system, r.user) for r, *_ in new_reqs]
-        actual = cost.llm_cost(len(tokens), (sum(tokens) // max(1, len(tokens))) if tokens else 0,
-                               cost.EST_OUTPUT_TOKENS, mode, cost.Prices.from_config(cfg), cost.EST_SYSTEM_TOKENS)
+        avg = (sum(tokens) // max(1, len(tokens))) if tokens else 0
+        actual = cost.llm_cost(len(tokens), avg, cost.EST_OUTPUT_TOKENS, mode, cost.Prices.from_config(cfg),
+                               cost.EST_SYSTEM_TOKENS) + cost.check_estimate(cfg, len(tokens), avg)
         threshold = float(p("cost_approval_threshold_usd"))
         approved = _approved_usd(store, ctx.run_id)
         if actual > threshold and cost.overrun(actual, approved, threshold, float(p("cost_overrun_ratio"))):
@@ -363,7 +365,7 @@ def _recover_submissions(ctx, cfg, provider) -> None:
             if r["mode"] == "BATCH"]
     prepared = [r for r in rows if r["status"] == "PREPARING"]
     covered = {c for r in rows for c in r["custom_ids"]}
-    requests = _latest_loaded(store.select("llm_request", {"run_id": ctx.run_id}), ("custom_id",))
+    requests = _main_requests(store, ctx.run_id)
     unsent = [k[0] for k, r in requests.items() if r.get("batch_id") != "CACHE" and k[0] not in covered]
     if not prepared and not unsent:
         return
@@ -450,7 +452,7 @@ def _collect(ctx, cfg, provider, reused: list[int], direct: list[int] = ()) -> t
     try:
         version = prompt.prompt_version(ctx.country, ctx.profile)
         system = prompt.system_message(ctx.country, ctx.profile, cfg.brands("COMPETITOR"), cfg.brands("FLUIDRA"))
-        reqs = _latest_loaded(store.select("llm_request", {"run_id": ctx.run_id}), ("custom_id",))
+        reqs = _main_requests(store, ctx.run_id)
         # a request sent by this run reads only this run's answers (an older one may be another model's or
         # for other content); a cached one (CACHE) reads the answer it reuses
         mine = {r["batch_id"] for r in store.select("llm_batch", {"run_id": ctx.run_id})}
@@ -487,9 +489,9 @@ def _collect(ctx, cfg, provider, reused: list[int], direct: list[int] = ()) -> t
         bids = {int(json.loads(r["request_json"])["meta"]["business_id"]) for r in reqs.values()}
         views = business_views(store, ctx.country, bids)
         legal = cfg.legal_forms()
+        answers = []
         for (cid,), r in reqs.items():
             meta = json.loads(r["request_json"])["meta"]
-            bid = int(meta["business_id"])
             resp = responses.get((cid,)) or {}
             obj = usable(resp)
             pages = {k: (v[0], v[1]) for k, v in meta["pages"].items()}
@@ -501,6 +503,11 @@ def _collect(ctx, cfg, provider, reused: list[int], direct: list[int] = ()) -> t
                 if not meta["pages"] and ans.validation == "VALID":
                     ans.validation, ans.company_type = "REVIEW", "WEAK_UNVERIFIED"   # no website content
                     ans.review_reason = NO_CONTENT.get(meta["crawl_status"], "INSUFFICIENT_EVIDENCE")
+            answers.append((cid, r, meta, ans))
+        _pool_check(ctx, cfg, [(int(meta["business_id"]), json.loads(r["request_json"])["user"], ans)
+                               for _cid, r, meta, ans in answers if ans.validation == "VALID"])
+        for cid, r, meta, ans in answers:
+            bid = int(meta["business_id"])
             _write_web(ctx, bid, meta["domain"], meta["final_domain"], meta["crawl_status"], cid, ans, version)
             # second pass (DT.5.4): web facts + the model's verdicts on the candidates
             if bid in views:
@@ -522,7 +529,7 @@ def _collect(ctx, cfg, provider, reused: list[int], direct: list[int] = ()) -> t
                   and not is_customer(matches.get(b))}
         scores = store.lead_scores(ctx.country, ctx.profile, scored)
         usages = _run_usages(store, ctx.run_id)
-        actual = cost.llm_actual_cost(usages, cost.Prices.from_config(cfg))
+        actual = cost.llm_actual_cost(usages, cost.Prices.from_config(cfg), cost.Prices.check_from_config(cfg))
         n_in = sum(int(u.get("input_tokens") or 0) for u in usages)
         n_cache = sum(int(u.get("cache_read_tokens") or 0) for u in usages)
         n_write = sum(int(u.get("cache_write_tokens") or 0) for u in usages)
@@ -541,6 +548,93 @@ def _collect(ctx, cfg, provider, reused: list[int], direct: list[int] = ()) -> t
         raise
     ctx.set_state("CLOSED", json.dumps(summary))
     return ctx, summary
+
+
+def _main_requests(store, run_id: str) -> dict[tuple, dict]:
+    """The run's main analysis requests (latest per custom_id), without the second check's."""
+    return _latest_loaded([r for r in store.select("llm_request", {"run_id": run_id})
+                           if not prompt.is_check_id(r["custom_id"])], ("custom_id",))
+
+
+# --------------------------------------------------------------------------- second check (TWP, 30-11-2026)
+def _check_verdict(resp: dict | None) -> dict | None:
+    """{verdict, reason} of a check response, or None if it failed or breaks CHECK_SCHEMA."""
+    if not resp or resp.get("status") != "SUCCEEDED" or not resp.get("response_json"):
+        return None
+    try:
+        obj = json.loads(resp["response_json"])
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(obj, dict) or obj.get("verdict") not in ("YES", "NO") or not isinstance(obj.get("reason"), str):
+        return None
+    return obj
+
+
+def _pool_check(ctx, cfg, items: list[tuple[int, str, object]]) -> None:
+    """Second, independent call on every VALID answer (business_id, main user message, answer): does the
+    business sell pool products, or build, install, repair or maintain pools? NO turns the answer into
+    NOT_VALID with the check's reason. Always DIRECT (few leads), one retry; a check without a usable answer
+    leaves the lead as the main analysis said, with a warning. Answers are reused while the check prompt,
+    the model and the content are the same."""
+    checker = ctx.check_provider
+    if not items:
+        return
+    if checker is None:
+        ctx.log.append(f"warning: no check provider: {len(items)} VALID leads not checked a second time")
+        return
+    store, p = ctx.store, cfg.param
+    version = prompt.check_version()
+    todo = {}
+    for bid, main_user, ans in items:
+        user = prompt.check_user_message(main_user)
+        todo[prompt.check_custom_id(bid, version)] = (bid, user, hashlib.sha256(user.encode()).hexdigest()[:16], ans)
+    prev_req = _latest_loaded(store.select("llm_request", {"custom_id": list(todo)}), ("custom_id",))
+    prev_resp = _latest_loaded(store.select("llm_response", {"custom_id": list(todo)}), ("custom_id",))
+    made_by = {r["batch_id"]: (r["provider"], r["model"]) for r in store.select(
+        "llm_batch", {"batch_id": list({r["batch_id"] for r in prev_resp.values()})})} if prev_resp else {}
+    verdicts, new = {}, []
+    for cid, (bid, user, chash, _ans) in todo.items():
+        old, resp = prev_req.get((cid,)), prev_resp.get((cid,))
+        if (old and old.get("content_hash") == chash and _check_verdict(resp) is not None
+                and made_by.get(resp["batch_id"]) == (checker.name, checker.model)):
+            verdicts[cid] = _check_verdict(resp)
+            continue
+        new.append(cid)
+    if new:
+        store.insert("llm_request", [{"batch_id": None, "custom_id": cid, "run_id": ctx.run_id,
+                                      "business_id": todo[cid][0], "profile": ctx.profile, "prompt_version": version,
+                                      "brand_list_hash": "", "candidates_hash": "", "domain": None,
+                                      "content_hash": todo[cid][2],
+                                      "request_json": json.dumps({"user": todo[cid][1],
+                                                                  "meta": {"business_id": todo[cid][0]}},
+                                                                 ensure_ascii=False),
+                                      "n_input_tokens_est": prompt_tokens(prompt.CHECK_SYSTEM, todo[cid][1])}
+                                     for cid in new])
+        max_out, conc = int(p("llm_check_max_tokens_out", 1000)), int(p("llm_direct_concurrency", 5))
+        pending = new
+        for attempt in (1, 2):
+            reqs = [llm.LLMRequest(cid, prompt.CHECK_SYSTEM, todo[cid][1]) for cid in pending]
+            batch_id = runs.new_id("llmb")
+            _batch_row(ctx, checker, batch_id, "DIRECT", "PREPARING", None, reqs)
+            results = checker.send_direct(reqs, max_out, conc)
+            _write_responses(ctx, batch_id, results, attempt=attempt)
+            _batch_row(ctx, checker, batch_id, "DIRECT", "ENDED", None, reqs)
+            for res in results:
+                v = _check_verdict({"status": res.status, "response_json": res.text})
+                if v is not None:
+                    verdicts[res.custom_id] = v
+            pending = [cid for cid in pending if cid not in verdicts]
+            if not pending:
+                break
+        if pending:
+            ctx.log.append(f"warning: second check failed for {len(pending)} VALID leads: left VALID "
+                           f"(businesses {', '.join(str(todo[c][0]) for c in pending)})")
+    for cid, v in verdicts.items():
+        if v["verdict"] == "NO":
+            ans = todo[cid][3]
+            ans.validation, ans.review_reason = "NOT_VALID", None
+            ans.offering = ans.pool_focus = ans.company_type = None      # as check_answer does for NOT_VALID
+            ans.validation_reason_text = f"Second check: {v['reason'].strip()}"
 
 
 def _run_usages(store, run_id: str) -> list[dict]:

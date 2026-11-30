@@ -5,13 +5,24 @@ Pool specialist en Alemania, Austria y Suiza.
 
 ## Decididas por TWP sin preguntarlo
 
+- **Reparadores dentro otra vez (30-11-2026).** TWP define el perfil ideal como quien «vende productos de
+  piscina, instala, repara o mantiene piscinas», y pide una segunda comprobación con el modelo para reducir
+  falsos positivos. Lo del 30-11 sustituye a lo del 25-11: quien repara piscinas vuelve a ser lead (reparar
+  robots queda WEAK_UNVERIFIED, como en la definición). Las cubiertas siguen fuera.
+
 - **Constructoras generales.** Se quejaron de que se excluía alguna `Generalunternehmer` sin motivo
   (GAD Bau, Carintia). Respondida (25-11-2026): `Generalunternehmer` pasa a INCLUDE, sin pedir palabra de
   piscina. Cargada en `biz_cfg_category_rule` el 25-11-2026 (`updated_by` = `twp:2026-11-25`).
 
-- **Reparadores y cubiertas fuera.** Idea de TWP: quien solo repara piscinas, equipos o robots (aunque venda
+- **Reparadores y cubiertas fuera (25-11, los reparadores vuelven el 30-11).** Idea de TWP: quien solo repara piscinas, equipos o robots (aunque venda
   recambios de lo que repara) y quien solo vende o instala cubiertas, cerramientos o techos de piscina no es
   lead. Aplicada en el prompt el 25-11-2026.
+
+## Por enviar
+
+1. **Dirección de Max und Michi.** En el extracto de clientes de Alemania, el cliente 500113022 «MAX UND
+   MICHI» está en Ulmenstraße 1, 83101 Rohrdorf; Google lo pone en Wacholderstraße 26. ¿Cuál es la buena?
+   El fallo venía del nombre, no de la dirección, y ya está corregido.
 
 ## Enviadas el 24-11-2026 (pendientes de respuesta)
 
