@@ -74,10 +74,13 @@ NOT_VALID («Second check: …»).
 
 `status [RUN]` en la terminal, o `lgn_v_run_summary` (estado, mensaje, coste estimado y real).
 
-Para ver por qué cada empresa acabó como acabó: `python exploration/run_trace.py cb_…` (solo lee). Deja
-en `traces/<cb>/` las filas de cada paso y un `trace.md` (y su copia en español, `trace_es.md`, para los representantes de TWP; el texto del modelo queda en inglés) que empieza con los parámetros de la captación (país, área, términos, idioma,
+Para ver por qué cada empresa acabó como acabó: `python exploration/run_trace.py cb_…` (solo lee la base de datos). Deja
+en `traces/<cb>/` las filas de cada paso y un `trace.md` (y su copia en español, `trace_es.md`, para los representantes de TWP, con los textos del modelo traducidos por el modelo de la segunda comprobación:
+unos céntimos la primera vez, guardados en `traces/translations_es.json`) que empieza con los parámetros de la captación (país, área, términos, idioma,
 opciones y snapshot de configuración), un resumen (embudo, ratings, coste por
-lead VALID, cuántas de las empresas encontradas ya son clientes y cuántas empresas nuevas aporta cada término)
+lead VALID, cuántas de las empresas encontradas ya son clientes, qué dijo la segunda comprobación y cuántas
+empresas nuevas aporta cada término)
 y sigue con una sección por empresa: ficha de Google,
-filtro, cliente de Fluidra según Google, rastreo de la web, cliente según la web, modelo y puntuación.
+filtro, cliente de Fluidra según Google, rastreo de la web, cliente según la web, modelo, segunda
+comprobación (solo los leads VALID: SÍ o NO y el motivo) y puntuación.
 `traces/` no se versiona porque tiene datos de clientes.
