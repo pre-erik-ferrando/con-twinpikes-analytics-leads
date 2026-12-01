@@ -88,7 +88,7 @@ T = {
         "share": "**Already Fluidra's**: {share} of the pool businesses found (clients / clients + VALID leads)",
         "terms": "**Terms** (in run order, new = not found by an earlier term)", "term": "{t} {new} new of {res}", "term1": "{t} 1 new of {res}",
         "excluded": "excluded by the filter", "client_g": "Fluidra client (Google info)",
-        "client_w": "Fluidra client (crawling)", "not_scored": "not scored",
+        "client_w": "Fluidra client (crawling)", "not_scored": "not scored", "invalid": "NOT_VALID",
         "listings": " ({n} listings, master shown)", "district": "district", "reviews": ("review", "reviews"),
         "filter": "**Filter** (current configuration)", "m1": "**Fluidra client? from Google info**",
         "m2": "**Fluidra client? from crawling**",
@@ -132,7 +132,7 @@ T = {
         "terms": "**Términos** (en orden de ejecución; nuevas = no encontradas por un término anterior)",
         "term": "{t} {new} nuevas de {res}", "term1": "{t} 1 nueva de {res}",
         "excluded": "excluida por el filtro", "client_g": "cliente de Fluidra (info de Google)",
-        "client_w": "cliente de Fluidra (crawling)", "not_scored": "sin puntuar",
+        "client_w": "cliente de Fluidra (crawling)", "not_scored": "sin puntuar", "invalid": "NOT_VALID",
         "listings": " ({n} fichas, se muestra la maestra)", "district": "distrito", "reviews": ("reseña", "reseñas"),
         "filter": "**Filtro** (configuración actual)", "m1": "**¿Cliente de Fluidra? según la info de Google**",
         "m2": "**¿Cliente de Fluidra? según el crawling**",
@@ -225,8 +225,7 @@ def summary(outs, val, checks, searches, costs, n_items, n_places, t: dict) -> l
     valid = [b for b in leads if val.get(b, {}).get("validation") == "VALID"]
     clients = sum(o in ("client_g", "client_w") for o, _ in outs.values())
     passed = sum(o != "excluded" for o, _ in outs.values())
-    not_valid = sum(val.get(b, {}).get("validation") == "NOT_VALID" for b, (o, _) in outs.items()
-                    if o == "not_scored")
+    not_valid = sum(o == "invalid" for o, _ in outs.values())
     ratings = Counter(r for o, r in outs.values() if o == "lead")
     cost = Counter()
     for c in costs:
@@ -465,6 +464,8 @@ def main() -> int:
             return "client_w", None
         if bid in score:
             return "lead", score[bid]["rating"]
+        if val.get(bid, {}).get("validation") == "NOT_VALID":
+            return "invalid", None
         return "not_scored", None
 
     # the business as the filter and the score see it: master listing, every listing's categories, most reviews
@@ -543,7 +544,7 @@ def business(bid, oc, t, tr, views, place_of, bid_places, rule, match1, match2, 
         else:
             verdict = f"{w.get('validation')} — {tr(w.get('validation_reason_text'))}"
         lines.append(f"6. {t['model']}: {verdict} | "
-                     f"{t['type']} {w.get('company_type')} | {t['brands']} {w.get('detected_brands')} | Fluidra "
+                     f"{t['type']} {w.get('company_type') or '-'} | {t['brands']} {w.get('detected_brands')} | Fluidra "
                      f"{w.get('fluidra_brands')} | {t['dropped']} {w.get('n_unsupported_claims')}")
     if bid in checks:
         c = checks[bid]
