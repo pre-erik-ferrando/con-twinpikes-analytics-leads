@@ -7,7 +7,7 @@ Output in traces/<capture_batch_id>/ (gitignored: it holds leads and customer na
     01_capture/<table>.csv   search log (with each Apify call), the items, normalised places, identity, filter (current), 1st match
     02_enrich/<table>.csv    crawls, pages (text size, no HTML), model requests and answers, 2nd match, and
                              the score (lgn_f_score: frozen at export or live; lgn_f2_score_component)
-    trace.md                 one section per business: Google -> filter -> Fluidra client? (Google info)
+    trace.md                 a summary (funnel, cost, client share, new per term), then one section per business: Google -> filter -> Fluidra client? (Google info)
                              -> crawling -> Fluidra client? (crawling) -> model -> score
 """
 from __future__ import annotations
@@ -17,6 +17,7 @@ import csv
 import json
 import os
 import sys
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,6 +84,35 @@ def match_text(m: dict) -> str:
     return f"{m.get('outcome')} — {m.get('reason_text') or ''}"
 
 
+def summary(bids, outcome, val, searches, costs, n_items, n_places) -> list[str]:
+    """A few numbers to judge the run: funnel, cost, how much of the market is already Fluidra's, terms."""
+    outs = {b: outcome(b) for b in bids}
+    leads = [b for b, o in outs.items() if o.startswith("LEAD")]
+    valid = [b for b in leads if val.get(b, {}).get("validation") == "VALID"]
+    clients = sum(o.startswith("Fluidra client") for o in outs.values())
+    passed = sum(o != "excluded by the filter" for o in outs.values())
+    not_valid = sum(val.get(b, {}).get("validation") == "NOT_VALID" for b, o in outs.items() if o == "not scored")
+    ratings = Counter(o.split()[1] for o in outs.values() if o.startswith("LEAD"))
+    cost = Counter()
+    for c in costs:
+        if c["kind"] == "ACTUAL":
+            cost[c["provider"]] += float(c["amount_usd"] or 0)
+    total = sum(cost.values())
+    share = f"{clients}/{clients + len(valid)} ({clients / (clients + len(valid)):.0%})" if clients + len(valid) else "-"
+    terms = ", ".join(f"{s['term']} {s['n_new']} new of {s['n_results']}"
+                      + (" (SATURATED)" if s.get("is_saturated") else "")
+                      for s in sorted(searches, key=lambda s: str(s.get("started_at") or "")))
+    return ["## Summary", "",
+            f"- **Funnel**: {n_items} Google results → {n_places} places → {len(bids)} businesses → {passed} pass the "
+            f"filter → {clients} Fluidra clients → {len(leads)} leads ({len(valid)} VALID, "
+            f"{len(leads) - len(valid)} REVIEW){f'; {not_valid} NOT_VALID' if not_valid else ''}",
+            f"- **Ratings**: " + (", ".join(f"{k} {ratings[k]}" for k in ("HOT", "WARM", "COLD") if ratings[k]) or "-"),
+            f"- **Cost**: ${total:.2f} (" + ", ".join(f"{k} ${v:.2f}" for k, v in sorted(cost.items())) + ")"
+            + (f"; ${total / len(valid):.2f} per VALID lead" if valid else ""),
+            f"- **Already Fluidra's**: {share} of the pool businesses found (clients / clients + VALID leads)",
+            f"- **Terms** (in run order, new = not found by an earlier term): {terms or '-'}", ""]
+
+
 def main() -> int:
     a = argparse.ArgumentParser()
     a.add_argument("capture_batch_id")
@@ -101,7 +131,8 @@ def main() -> int:
     s1, s2 = out / "01_capture", out / "02_enrich"
     n = {}
     n["pipeline_run"] = save(out, "pipeline_run", sorted(runs, key=lambda r: str(r["inserted_at"])))
-    n["search_query_log"] = save(s1, "search_query_log", st.select("search_query_log", {"capture_batch_id": cb}))
+    searches = st.select("search_query_log", {"capture_batch_id": cb})
+    n["search_query_log"] = save(s1, "search_query_log", searches)
     n["gmaps_place"] = save(s1, "gmaps_place", st.select("gmaps_place", {"run_id": cap}))
     places = st.select("place_norm_out", {"run_id": cap})
     n["place_norm_out"] = save(s1, "place_norm_out", places)
@@ -144,7 +175,8 @@ def main() -> int:
         comps = [dict(zip(ccols, r)) for r in q(f"SELECT {', '.join(ccols)} FROM fld_bizlgn.lgn_f2_score_component "
                                                 "WHERE business_id IN %(b)s", parameters={"b": bids}).result_rows]
         n["lgn_f2_score_component"] = save(s2, "lgn_f2_score_component", comps)
-    n["cost_ledger"] = save(out, "cost_ledger", st.select("cost_ledger", {"run_id": cap + enr}))
+    costs = st.select("cost_ledger", {"run_id": cap + enr})
+    n["cost_ledger"] = save(out, "cost_ledger", costs)
     for k, v in n.items():
         print(f"  {k}: {v} rows")
 
@@ -175,6 +207,7 @@ def main() -> int:
     # the business as the filter and the score see it: master listing, every listing's categories, most reviews
     views = business_views(st, batch["country"], set(bid_places))
     order = sorted(bid_places, key=lambda b: (not outcome(b).startswith("LEAD"), outcome(b)))
+    lines += summary(order, outcome, val, searches, costs, n["gmaps_place"], len(place_of))
     for bid in order:
         v = views.get(bid)
         p = v.master if v else place_of.get(bid_places[bid][0], {})
