@@ -30,7 +30,7 @@ from leadgen import ddl, prompt  # noqa: E402
 from leadgen.config import Config  # noqa: E402
 from leadgen.llm import LLMRequest, make_provider  # noqa: E402
 from leadgen.state import business_views  # noqa: E402
-from leadgen.steps.enrich import _check_verdict  # noqa: E402
+from leadgen.steps.enrich import _check_verdict, _usable  # noqa: E402
 from leadgen.store import ClickHouseStore  # noqa: E402
 
 MAX_CELL = 20000
@@ -261,6 +261,28 @@ def summary(outs, val, checks, searches, costs, n_items, n_places, t: dict) -> l
             f"- {t['terms']}: {terms or '-'}", ""]
 
 
+def is_overruled(w: dict) -> bool:
+    """A NO of the second check overwrote this answer: NOT_VALID, "Second check: ..." and no type."""
+    return norm(w.get("validation_reason_text")).startswith("Second check:")
+
+
+def main_verdicts(st, val: dict) -> dict[int, tuple[str, str | None]]:
+    """business -> (validation, reason) of the main analysis behind each answer the second check overruled,
+    read as enrich reads it: the latest response for the answer's custom_id written before the answer; one
+    that failed or breaks the schema means REVIEW (TECHNICAL), without a reason. Engine adjustments to the
+    model's verdict happen only without website content, and such leads are never checked."""
+    over = {b: w for b, w in val.items() if is_overruled(w) and w.get("custom_id")}
+    resps = st.select("llm_response", {"custom_id": list({w["custom_id"] for w in over.values()})}) if over else []
+    out = {}
+    for b, w in over.items():
+        mine = sorted((r for r in resps if r["custom_id"] == w["custom_id"]
+                       and str(r.get("loaded_at") or "") <= str(w.get("inserted_at") or "~")),
+                      key=lambda r: str(r.get("loaded_at") or ""))
+        obj = _usable(mine[-1]) if mine else None
+        out[b] = (obj["validation"], norm(obj.get("validation_reason")) or None) if obj else ("REVIEW", None)
+    return out
+
+
 def check_verdicts(st, reqs, val: dict, crawl_of: dict) -> dict[int, dict | None]:
     """business -> {verdict, reason} of the second check behind its answer in this enrichment, or None if the
     check got no answer, {"verdict": "NOT_RUN"} if it was never asked (answers from before it covered the
@@ -275,7 +297,7 @@ def check_verdicts(st, reqs, val: dict, crawl_of: dict) -> dict[int, dict | None
     no_content = [b for b, w in val.items() if w.get("validation") == "REVIEW" and not has_content(w)]
     bids = [b for b, w in val.items() if w.get("validation") == "VALID"
             or (w.get("validation") == "REVIEW" and has_content(w))
-            or str(w.get("validation_reason_text") or "").startswith("Second check:")]
+            or is_overruled(w)]
     ids = {prompt.check_custom_id(b, v): b for b in bids for v in versions}
     asked = {ids[r["custom_id"]] for r in (st.select("llm_request", {"custom_id": list(ids)}) if ids else [])
              if str(r.get("loaded_at") or "") <= str(val[ids[r["custom_id"]]].get("inserted_at") or "~")}
@@ -431,6 +453,7 @@ def main() -> int:
     for c in sorted(crawls, key=lambda c: str(c.get("loaded_at") or "")):
         crawl_of[c["domain"]] = c
     checks = check_verdicts(st, reqs, val, crawl_of)
+    mains = main_verdicts(st, val)
 
     def outcome(bid):
         """(code, rating): where the business ended."""
@@ -450,8 +473,8 @@ def main() -> int:
     # leads first, best score first; then the rest by outcome
     order = sorted(bid_places, key=lambda b: (outs[b][0] != "lead", outs[b][0],
                                               -float(score.get(b, {}).get("total") or 0)))
-    texts = {norm(w.get("validation_reason_text")) for w in val.values()
-             if not norm(w.get("validation_reason_text")).startswith("Second check:")}
+    texts = {norm(w.get("validation_reason_text")) for w in val.values() if not is_overruled(w)}
+    texts |= {r for _v, r in mains.values() if r}
     texts |= {norm(c["reason"]) for c in checks.values() if c and c.get("reason")}
     es = translate_es(st, batch["country"], texts)
     for lang, fname in (("en", "trace.md"), ("es", "trace_es.md")):
@@ -463,13 +486,13 @@ def main() -> int:
         lines += summary(outs, val, checks, searches, costs, n["gmaps_place"], len(place_of), t)
         for bid in order:
             lines += business(bid, outs[bid], t, tr, views, place_of, bid_places, rule, match1, match2, val,
-                              checks, score, crawl_of)
+                              checks, mains, score, crawl_of)
         (out / fname).write_text("\n".join(lines), encoding="utf-8")
     print(f"\n{len(order)} businesses -> {(out / 'trace.md').relative_to(ROOT)} and trace_es.md")
     return 0
 
 
-def business(bid, oc, t, tr, views, place_of, bid_places, rule, match1, match2, val, checks, score,
+def business(bid, oc, t, tr, views, place_of, bid_places, rule, match1, match2, val, checks, mains, score,
              crawl_of) -> list[str]:
     """One business's section: Google -> filter -> client? -> crawling -> client? -> model -> second check
     -> score. `tr`: the model's English texts in the trace's language."""
@@ -513,15 +536,18 @@ def business(bid, oc, t, tr, views, place_of, bid_places, rule, match1, match2, 
     if m:
         lines.append(f"5. {t['m2']}: {match_text(m, t)}")
     if w:
-        # a NO of the second check overwrote the main answer (NOT_VALID, its reason, no type): the main one was VALID
-        overruled = str(w.get("validation_reason_text") or "").startswith("Second check:")
-        verdict = "VALID —" if overruled else f"{w.get('validation')} — {tr(w.get('validation_reason_text'))}"
+        # a NO of the second check overwrote the main answer: show the main analysis's own verdict and reason
+        if is_overruled(w) and bid in mains:
+            mv, mr = mains[bid]
+            verdict = f"{mv} — {tr(mr) if mr else ''}"
+        else:
+            verdict = f"{w.get('validation')} — {tr(w.get('validation_reason_text'))}"
         lines.append(f"6. {t['model']}: {verdict} | "
                      f"{t['type']} {w.get('company_type')} | {t['brands']} {w.get('detected_brands')} | Fluidra "
                      f"{w.get('fluidra_brands')} | {t['dropped']} {w.get('n_unsupported_claims')}")
     if bid in checks:
         c = checks[bid]
-        v = w.get("validation") if w else "VALID"
+        v = mains[bid][0] if bid in mains else (w.get("validation") if w else "VALID")
         text = (t["check_none"].format(v=v) if c is None else t["check_not_run"] if c["verdict"] == "NOT_RUN" else
                 t["check_no_content"] if c["verdict"] == "NO_CONTENT" else
                 t["check_yes" if c["verdict"] == "YES" else "check_no"].format(r=tr(c["reason"]), v=v))
