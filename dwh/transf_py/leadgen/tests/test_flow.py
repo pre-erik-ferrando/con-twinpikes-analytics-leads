@@ -798,6 +798,25 @@ def test_second_check_turns_a_no_into_not_valid_and_keeps_a_yes(store, tmp_path)
     assert all(web[b]["validation"] == "VALID" for b in valid[1:])
 
 
+def test_second_check_covers_review_with_content_and_never_upgrades(store, tmp_path):
+    _customers(store, tmp_path)
+    ctx, _ = _capture(store)
+    review = FakeProvider(default=answer(validation="REVIEW", company_type="WEAK_UNVERIFIED"))
+    checker = FakeChecker()
+    run_enrich(store, review, crawler(), EnrichRequest(ctx.capture_batch_id, "ops"), None, checker)
+    web = _web(store)
+    checked = {int(r.custom_id.split("_")[0][1:]) for r in checker.sent}
+    with_content = {b for b, r in web.items() if r["validation"] == "REVIEW" and r["crawl_status"] != "NO_WEBSITE"}
+    assert with_content and checked == with_content                   # REVIEW with a website: checked
+    assert all(web[b]["validation"] == "REVIEW" for b in checked)      # a YES never makes it VALID
+    assert all(b not in checked for b, r in web.items() if r["review_reason"] == "NO_WEBSITE")
+
+    no = sorted(checked)[0]
+    run_enrich(store, review, crawler(), EnrichRequest(ctx.capture_batch_id, "ops", reread=True),
+               None, FakeChecker(no={no}, model="fake-small-2"))
+    assert _web(store)[no]["validation"] == "NOT_VALID"
+
+
 def test_second_check_answers_are_reused(store, tmp_path):
     _customers(store, tmp_path)
     ctx, _ = _capture(store)

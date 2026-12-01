@@ -66,7 +66,8 @@ Tras cambiar un modelo dbt (por ejemplo, la puntuación), `python leadgen.py dbt
 Lo que `reprocess` deja dentro por primera vez (por ejemplo, tras pasar una categoría a INCLUDE) no tiene
 web ni modelo: `enrich --capture-batch cb_…` lo enriquece. Un lead ya enriquecido no vuelve al modelo: tras
 cambiar el prompt, `enrich --capture-batch cb_… --reread` (cuesta lo mismo que enriquecer la tanda otra vez).
-Cada lead VALID pasa por una segunda comprobación (modelo `llm_check_model`): si dice
+Cada lead VALID, y cada REVIEW con contenido en la web, pasa por una segunda comprobación (modelo
+`llm_check_model`; un SÍ no sube un REVIEW a VALID): si dice
 que la empresa no encaja en el perfil ideal de TWP (ver «5. Modelo» en Decisiones), el lead queda
 NOT_VALID («Second check: …»). Cambiar el texto de esa comprobación no vuelve a comprobar los leads ya
 enriquecidos: hace falta `enrich --capture-batch cb_… --reread`.
@@ -83,5 +84,5 @@ lead VALID, cuántas de las empresas encontradas ya son clientes, qué dijo la s
 empresas nuevas aporta cada término)
 y sigue con una sección por empresa: ficha de Google,
 filtro, cliente de Fluidra según Google, rastreo de la web, cliente según la web, modelo, segunda
-comprobación (solo los leads VALID: SÍ o NO y el motivo) y puntuación.
+comprobación (leads VALID y REVIEW con contenido: SÍ o NO y el motivo) y puntuación.
 `traces/` no se versiona porque tiene datos de clientes.

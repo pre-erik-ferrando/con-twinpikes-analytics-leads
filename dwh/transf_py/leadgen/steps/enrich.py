@@ -504,8 +504,11 @@ def _collect(ctx, cfg, provider, reused: list[int], direct: list[int] = ()) -> t
                     ans.validation, ans.company_type = "REVIEW", "WEAK_UNVERIFIED"   # no website content
                     ans.review_reason = NO_CONTENT.get(meta["crawl_status"], "INSUFFICIENT_EVIDENCE")
             answers.append((cid, r, meta, ans))
+        # every lead Sales Ops would see, to minimise false positives (TWP): VALID, and REVIEW when there is
+        # website content to judge (without it, REVIEW stays for Sales Ops, as the definition says)
         _pool_check(ctx, cfg, [(int(meta["business_id"]), json.loads(r["request_json"])["user"], ans)
-                               for _cid, r, meta, ans in answers if ans.validation == "VALID"])
+                               for _cid, r, meta, ans in answers
+                               if ans.validation == "VALID" or (ans.validation == "REVIEW" and meta["pages"])])
         for cid, r, meta, ans in answers:
             bid = int(meta["business_id"])
             _write_web(ctx, bid, meta["domain"], meta["final_domain"], meta["crawl_status"], cid, ans, version)
@@ -571,10 +574,11 @@ def _check_verdict(resp: dict | None) -> dict | None:
 
 
 def _pool_check(ctx, cfg, items: list[tuple[int, str, object]]) -> None:
-    """Second, independent call on every VALID answer (business_id, main user message, answer): does the
-    business sell pool products, or build, install, repair or maintain pools? NO turns the answer into
-    NOT_VALID with the check's reason. Always DIRECT (few leads), one retry; a check without a usable answer
-    leaves the lead as the main analysis said, with a warning. Answers are reused while the check prompt,
+    """Second, independent call on every VALID answer and every REVIEW answer with website content
+    (business_id, main user message, answer): does the business fit TWP's ideal lead profile? NO turns the
+    answer into NOT_VALID with the check's reason; YES leaves it as it was (a REVIEW is never upgraded).
+    Always DIRECT (few leads), one retry; a check without a usable answer leaves the lead as the main
+    analysis said, with a warning. Answers are reused while the check prompt,
     the model and the content are the same."""
     checker = ctx.check_provider
     if not items:
@@ -627,12 +631,12 @@ def _pool_check(ctx, cfg, items: list[tuple[int, str, object]]) -> None:
             if not pending:
                 break
         if pending:
-            ctx.log.append(f"warning: second check failed for {len(pending)} VALID leads: left VALID "
+            ctx.log.append(f"warning: second check failed for {len(pending)} leads: left as the analysis said "
                            f"(businesses {', '.join(str(todo[c][0]) for c in pending)})")
     for cid, v in verdicts.items():
         if v["verdict"] == "NO":
             ans = todo[cid][3]
-            ans.validation, ans.review_reason = "NOT_VALID", None
+            ans.validation, ans.review_reason = "NOT_VALID", None                 # VALID or REVIEW before
             ans.offering = ans.pool_focus = ans.company_type = None      # as check_answer does for NOT_VALID
             ans.validation_reason_text = f"Second check: {v['reason'].strip()}"
 

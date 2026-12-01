@@ -82,7 +82,7 @@ def enrich_estimate(cfg, n_requests: int, mode: str) -> float:
 
 
 def check_estimate(cfg, n_requests: int, content_tokens: int) -> float:
-    """The second check (always DIRECT), as if every lead came out VALID."""
+    """The second check (always DIRECT), as if every lead were checked (VALID, or REVIEW with content)."""
     return llm_cost(n_requests, content_tokens + EST_CHECK_SYSTEM_TOKENS, EST_CHECK_OUTPUT_TOKENS, "DIRECT",
                     Prices.check_from_config(cfg))
 

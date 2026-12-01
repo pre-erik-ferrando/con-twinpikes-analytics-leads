@@ -102,13 +102,16 @@ T = {
         "no_match": "NO_MATCH — no customer of the country shares VAT, register, phone or domain, and none has "
                     "a similar name",
         "cand_name": "name", "more": ", and {n} more not sent",
-        "check": "**Second check**", "check_yes": "YES — {r} → stays VALID", "check_no": "NO — {r} → NOT_VALID",
-        "check_none": "no answer (the call failed) → stays VALID",
-        "check_not_run": "not run (analysed before the second check existed)",
-        "check_sum": "**Second check**: a separate model call on every VALID lead asks only whether the business "
-                     "sells pool products or builds, installs, repairs or maintains pools; NO makes it NOT_VALID. "
+        "check": "**Second check**", "check_yes": "YES — {r} → stays {v}", "check_no": "NO — {r} → NOT_VALID",
+        "check_none": "no answer (the call failed) → stays {v}",
+        "check_not_run": "not run (analysed before the second check covered it)",
+        "check_no_content": "not run: no website content to judge → stays REVIEW for Sales Ops",
+        "check_sum": "**Second check**: a separate model call on every VALID lead, and every REVIEW lead with "
+                     "website content, asks whether the business fits "
+                     "TWP's ideal lead profile (segments, focus criterion, exclusions); NO makes it NOT_VALID, YES "
+                     "never upgrades a REVIEW. "
                      "{y} YES, {n} NO{f}{r}",
-        "check_failed": ", {n} without answer", "check_old": ", {n} not run (analysed before it existed)",
+        "check_failed": ", {n} without answer", "check_old": ", {n} not run (analysed before it applied)",
     },
     "es": {
         "title": "Traza de ejecución", "runs": "Captación {cap}; enriquecimiento {enr}.", "none": "ninguno",
@@ -143,13 +146,15 @@ T = {
         "no_match": "NO_MATCH — ningún cliente del país comparte VAT, registro, teléfono ni dominio, y ninguno "
                     "tiene un nombre parecido",
         "cand_name": "nombre", "more": ", y {n} más no enviados",
-        "check": "**Segunda comprobación**", "check_yes": "SÍ — {r} → sigue VALID",
-        "check_no": "NO — {r} → NOT_VALID", "check_none": "sin respuesta (la llamada falló) → sigue VALID",
-        "check_not_run": "no se hizo (analizada antes de que existiera la segunda comprobación)",
-        "check_sum": "**Segunda comprobación**: una llamada aparte al modelo para cada lead VALID pregunta solo si la "
-                     "empresa vende productos de piscina o construye, instala, repara o mantiene piscinas; un NO "
-                     "lo deja NOT_VALID. {y} SÍ, {n} NO{f}{r}",
-        "check_failed": ", {n} sin respuesta", "check_old": ", {n} sin hacer (analizadas antes de que existiera)",
+        "check": "**Segunda comprobación**", "check_yes": "SÍ — {r} → sigue {v}",
+        "check_no": "NO — {r} → NOT_VALID", "check_none": "sin respuesta (la llamada falló) → sigue {v}",
+        "check_not_run": "no se hizo (analizada antes de que la segunda comprobación la cubriera)",
+        "check_no_content": "no se hizo: la web no tiene contenido que juzgar → sigue REVIEW para Sales Ops",
+        "check_sum": "**Segunda comprobación**: una llamada aparte al modelo para cada lead VALID, y cada lead "
+                     "REVIEW con contenido en la web, pregunta si la empresa encaja en el perfil ideal de TWP "
+                     "(segmentos, criterio de foco, exclusiones); un NO lo deja NOT_VALID y un SÍ nunca sube un "
+                     "REVIEW. {y} SÍ, {n} NO{f}{r}",
+        "check_failed": ", {n} sin respuesta", "check_old": ", {n} sin hacer (analizadas antes de que las cubriera)",
     },
 }
 
@@ -256,19 +261,26 @@ def summary(outs, val, checks, searches, costs, n_items, n_places, t: dict) -> l
             f"- {t['terms']}: {terms or '-'}", ""]
 
 
-def check_verdicts(st, reqs, val: dict) -> dict[int, dict | None]:
+def check_verdicts(st, reqs, val: dict, crawl_of: dict) -> dict[int, dict | None]:
     """business -> {verdict, reason} of the second check behind its answer in this enrichment, or None if the
-    check got no answer, or {"verdict": "NOT_RUN"} if it was never asked (answers from before 30-11). Only VALID answers are checked (a NO leaves them NOT_VALID, "Second check: ...").
+    check got no answer, {"verdict": "NOT_RUN"} if it was never asked (answers from before it covered the
+    lead), or {"verdict": "NO_CONTENT"} for a REVIEW without website content (never checked). Checked: VALID
+    answers and REVIEW answers with content (a NO leaves them NOT_VALID, "Second check: ...").
     The answer may come from this run or be reused from an earlier one (same check version), so it is
     looked up by custom_id, not by run: the latest one written before the business's answer."""
     versions = {r["custom_id"].split("_v", 1)[1] for r in reqs if prompt.is_check_id(r["custom_id"])}
     versions.add(prompt.check_version())
+    def has_content(w):
+        return int((crawl_of.get(w.get("domain") or "") or {}).get("n_pages") or 0) > 0
+    no_content = [b for b, w in val.items() if w.get("validation") == "REVIEW" and not has_content(w)]
     bids = [b for b, w in val.items() if w.get("validation") == "VALID"
+            or (w.get("validation") == "REVIEW" and has_content(w))
             or str(w.get("validation_reason_text") or "").startswith("Second check:")]
     ids = {prompt.check_custom_id(b, v): b for b in bids for v in versions}
     asked = {ids[r["custom_id"]] for r in (st.select("llm_request", {"custom_id": list(ids)}) if ids else [])
              if str(r.get("loaded_at") or "") <= str(val[ids[r["custom_id"]]].get("inserted_at") or "~")}
     out: dict[int, dict | None] = {b: None if b in asked else {"verdict": "NOT_RUN"} for b in bids}
+    out.update({b: {"verdict": "NO_CONTENT"} for b in no_content})
     for r in sorted(st.select("llm_response", {"custom_id": list(ids)}) if ids else [],
                     key=lambda r: str(r.get("loaded_at") or "")):
         b = ids[r["custom_id"]]
@@ -415,10 +427,10 @@ def main() -> int:
     rule = latest(rules, "business_id")
     match1, match2 = latest(m1, "business_id"), latest(m2, "business_id")
     val, score = latest(valid, "business_id"), latest(scores, "business_id")
-    checks = check_verdicts(st, reqs, val)
     crawl_of = {}                     # domain -> its latest crawl in this enrichment
     for c in sorted(crawls, key=lambda c: str(c.get("loaded_at") or "")):
         crawl_of[c["domain"]] = c
+    checks = check_verdicts(st, reqs, val, crawl_of)
 
     def outcome(bid):
         """(code, rating): where the business ended."""
@@ -509,8 +521,10 @@ def business(bid, oc, t, tr, views, place_of, bid_places, rule, match1, match2, 
                      f"{w.get('fluidra_brands')} | {t['dropped']} {w.get('n_unsupported_claims')}")
     if bid in checks:
         c = checks[bid]
-        text = (t["check_none"] if c is None else t["check_not_run"] if c["verdict"] == "NOT_RUN" else
-                t["check_yes" if c["verdict"] == "YES" else "check_no"].format(r=tr(c["reason"])))
+        v = w.get("validation") if w else "VALID"
+        text = (t["check_none"].format(v=v) if c is None else t["check_not_run"] if c["verdict"] == "NOT_RUN" else
+                t["check_no_content"] if c["verdict"] == "NO_CONTENT" else
+                t["check_yes" if c["verdict"] == "YES" else "check_no"].format(r=tr(c["reason"]), v=v))
         lines.append(f"7. {t['check']}: {text}")
     if s:
         lines.append(f"8. **Score**: {s.get('total')} → {s.get('rating')} {t['score'].format(b=s.get('breakdown'))}")
