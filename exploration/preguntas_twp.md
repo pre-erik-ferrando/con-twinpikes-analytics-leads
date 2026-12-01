@@ -26,6 +26,13 @@ Ajustes del filtro enviados el 24-11:
 4. **Whirlpools y spas.** `Whirlpool-Fachhandel` pide palabra de piscina y «Whirl & Spa(ss)» quedó fuera.
    ¿INCLUDE, o añadimos «whirlpool» y «spa» a las palabras de piscina?
 
+## Por enviar
+
+- **Criterio de foco del perfil ideal (01-12).** La facturación (≥30–50 %) no se ve en la web: usamos «la piscina
+  es claramente una de sus actividades principales, no algo puntual». ¿Les vale?
+- **Key accounts gestionados centralmente (01-12).** ¿Cuáles son? Necesitamos la lista para excluirlos; el modelo
+  solo puede reconocer las grandes superficies.
+
 ## Por enviar (opcional)
 
 - **Dirección de Max und Michi.** Cliente 500113022 de Alemania: el extracto dice Ulmenstraße 1, 83101
@@ -33,6 +40,10 @@ Ajustes del filtro enviados el 24-11:
   saber si el extracto está desactualizado, y probablemente solo lo sepa Fluidra.
 
 ## Decididas por TWP
+
+- **Perfil ideal del lead (01-12).** Descripción de TWP (Andrey) para la segunda comprobación: segmentos que
+  entran, perfiles adyacentes solo con criterio de foco y exclusiones. Responde en parte al punto 4 del filtro:
+  el spa es un perfil adyacente (entra solo si cumple el criterio de foco).
 
 - **Reparadores: dentro (30-11).** Quien vende productos de piscina, instala, repara o mantiene piscinas es
   lead; sustituye a lo del 25-11, que los dejaba fuera. Reparar robots queda WEAK_UNVERIFIED. Añadida una

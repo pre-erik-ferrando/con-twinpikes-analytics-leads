@@ -70,7 +70,7 @@ def llm_cost(n_requests: int, input_tokens_per_request: int, output_tokens_per_r
 EST_SYSTEM_TOKENS = 3500            # the system prompt, read from the prompt cache after the first request
 EST_USER_OVERHEAD_TOKENS = 800      # the user message around the website content
 EST_OUTPUT_TOKENS = 1200
-EST_CHECK_SYSTEM_TOKENS = 300       # the second check's system prompt
+EST_CHECK_SYSTEM_TOKENS = 900       # the second check's system prompt (TWP's ideal profile)
 EST_CHECK_OUTPUT_TOKENS = 300       # its answer, reasoning included
 
 

@@ -67,8 +67,9 @@ Lo que `reprocess` deja dentro por primera vez (por ejemplo, tras pasar una cate
 web ni modelo: `enrich --capture-batch cb_…` lo enriquece. Un lead ya enriquecido no vuelve al modelo: tras
 cambiar el prompt, `enrich --capture-batch cb_… --reread` (cuesta lo mismo que enriquecer la tanda otra vez).
 Cada lead VALID pasa por una segunda comprobación (modelo `llm_check_model`): si dice
-que la empresa no vende productos de piscina ni construye, instala, repara o mantiene piscinas, el lead queda
-NOT_VALID («Second check: …»).
+que la empresa no encaja en el perfil ideal de TWP (ver «5. Modelo» en Decisiones), el lead queda
+NOT_VALID («Second check: …»). Cambiar el texto de esa comprobación no vuelve a comprobar los leads ya
+enriquecidos: hace falta `enrich --capture-batch cb_… --reread`.
 
 ## Seguimiento
 
