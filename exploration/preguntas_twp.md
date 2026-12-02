@@ -43,6 +43,15 @@ Ajustes del filtro enviados el 24-11:
 - **Consejos en la web (25-11).** Una guía o consejos publicados no cuentan como servicio de piscina (el modelo
   los tomaba por limpieza). ¿Les vale?
 
+- **Un lead por empresa o por empresa y perfil (02-12).** La definición (anexo A, DT.8.2) valida y puntúa por
+  empresa; nosotros, por empresa y perfil, para que una empresa que sale en dos perfiles se analice y valide en
+  cada uno. ¿Les vale? Si no, cambia el modelo entero (validación, puntuación y vistas).
+
+- **Comercial por subregión o por área comercial (02-12).** El anexo A del Word asigna el comercial por
+  `sales_area` (columna de `biz_cfg_strategic_zone` y clave de `biz_cfg_sales_owner`); la pestaña
+  «Subregion → sales rep» del Excel v4 lo asigna por subregión, y así está hecho (manda el Excel, DF.14). ¿Se
+  quita `sales_area` del Word, o hay áreas comerciales que agrupan subregiones?
+
 ## Por enviar (opcional)
 
 - **Dirección de Max und Michi.** Cliente 500113022 de Alemania: el extracto dice Ulmenstraße 1, 83101

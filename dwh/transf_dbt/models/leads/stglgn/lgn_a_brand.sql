@@ -4,7 +4,7 @@
 SELECT
     src.pk_country                                                        AS country,
     src.pk_brand                                                          AS brand,
-    argMax(src.des_owner, (src.inserted_at, src.updated_by))              AS owner,
+    argMax(toString(src.des_owner), (src.inserted_at, src.updated_by))              AS owner,
     argMax(src.val_brand_group, (src.inserted_at, src.updated_by))        AS brand_group,
     argMax(src.val_active, (src.inserted_at, src.updated_by))             AS is_active
 FROM {{ source('writeback', 'biz_cfg_brand') }} AS src

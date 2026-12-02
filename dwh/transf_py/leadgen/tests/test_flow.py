@@ -504,19 +504,13 @@ def test_capture_cost_approved_with_the_request_does_not_wait(store):
                                                                            ("STALE_CUSTOMER_EXTRACT", "sales.ops")]
 
 
-def test_reject_reason_must_apply_to_the_profile(store):
+def test_reject_reason_must_be_known(store):
     ctx, _ = _capture(store, ITEMS[:1])
     run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops"))
     bid = to_review(store, ctx.capture_batch_id)[0]
-    store.advance(seconds=1)                                                 # NOT_VALID now only for HVAC
-    store.insert("biz_cfg_validation_reason", [{"reason_code": "NOT_VALID", "label": "x", "requires_customer_code": 0,
-                                                "requires_duplicate_of": 0, "applies_to_profiles": ["HVAC"],
-                                                "active": 1, "updated_by": "t"}])
-    with pytest.raises(ValueError, match="does not apply to profile POOL_SPECIALIST"):
-        reject(store, ctx.capture_batch_id, bid, "NOT_VALID", "ops")
     with pytest.raises(ValueError, match="unknown"):
         reject(store, ctx.capture_batch_id, bid, "NO_SUCH_REASON", "ops")
-    reject(store, ctx.capture_batch_id, bid, "KA_CHAIN", "ops")              # applies to every profile
+    reject(store, ctx.capture_batch_id, bid, "KA_CHAIN", "ops")
 
 
 def test_salesforce_status_current_month_and_checks(store, tmp_path):

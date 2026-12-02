@@ -40,4 +40,6 @@ pytest                                     # this folder's no-DB tests
 - An alias equal to a column inside an aggregate (`argMax(x, …) AS x`) is a cyclic alias: qualify the
   column (`src.x`).
 - `LowCardinality(Nullable(String))`, never `Nullable(LowCardinality(String))`.
+- The closed domains of the tables Intelek edits are Enum8 (Annex A). Read them as `toString(src.col)` in
+  the first view (stglgn, lgn_f_validation): an Enum through a LEFT JOIN gives 0, which `ifNull` cannot read.
 - No `FINAL`: the current row is `argMax` / `row_number()` by `inserted_at`.

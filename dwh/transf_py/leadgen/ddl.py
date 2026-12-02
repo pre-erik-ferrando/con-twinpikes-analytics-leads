@@ -64,7 +64,7 @@ class Table:
             return f"pk_{name}"
         if c.money:
             return f"imp_{name}"
-        if "String" in c.type and "Array" not in c.type or c.type.startswith("Array(String"):
+        if ("String" in c.type or "Enum" in c.type) and "Array" not in c.type or c.type.startswith("Array(String"):
             return f"des_{name}"
         return f"val_{name}"
 
@@ -73,17 +73,26 @@ class Table:
         return [c.name for c in self.columns]
 
 
-def _cfg(name: str, cols: list[Col], key: tuple[str, ...], comment: str) -> Table:
+def _cfg(name: str, cols: list[Col], key: tuple[str, ...], comment: str, country_key: bool = True) -> Table:
+    """A configuration table of Annex A. Its key is the annex's: with country first unless the annex leaves
+    it out (country_key=False), then country is an ordinary column (nullable, null = every country)."""
     common = [Col("country", NLC, D.COUNTRIES), *cols,
               Col("active", "UInt8", default="1"), Col("updated_by", "String"),
               Col("inserted_at", TS, default="now64(3)")]
-    full_key = ("country", *key)
+    # the annex puts country first, elsewhere in the key ("country" given in `key`), or leaves it out
+    full_key = tuple(key) if "country" in key or not country_key else ("country", *key)
     return Table(DB["biz"], name, common, key=full_key, order_by=full_key, style_a=True, scoped=True,
                  comment=comment)
 
 
 def C(name, type_=NS, domain=None, money=False, default=None):
     return Col(name, type_, domain, money, default)
+
+
+def E(name, domain: tuple, null: bool = False, default=None):
+    """A closed-domain column typed Enum, as Annex A writes it (Enum8 with the domain's values, in order)."""
+    enum = "Enum8(" + ", ".join(f"'{v}' = {i}" for i, v in enumerate(domain, 1)) + ")"
+    return Col(name, f"Nullable({enum})" if null else enum, domain, False, default)
 
 
 PROFILE = C("profile", NLC, D.PROFILES)
@@ -96,71 +105,74 @@ CONFIG_TABLES: dict[str, Table] = {t.name: t for t in [
                                  C("preselected", "UInt8", default="0"), C("priority", "UInt16", default="100"),
                                  C("notes")],
          ("language", "profile", "term"), "Search terms per country, language and profile (tab Profiles & keywords)"),
-    _cfg("biz_cfg_search_area", [C("area_id", "String"), C("parent_area_id"), C("level", LC, D.AREA_LEVELS),
+    _cfg("biz_cfg_search_area", [C("area_id", "String"), C("parent_area_id"), E("level", D.AREA_LEVELS),
                                  C("subregion_type", NLC), C("admin_code", "String"), C("area_name", "String"),
                                  C("region_name"), C("default_language"), C("actor_fields", "String"),
                                  C("priority", "UInt16", default="100")],
          ("area_id",), "Search areas: hierarchy, actor fields and official code (tab Admin divisions)"),
     _cfg("biz_cfg_category_rule", [C("language", NLC, D.LANGUAGES), PROFILE, C("category", "String"),
                                    C("category_normalized", "String"),
-                                   C("classification", LC, D.CATEGORY_CLASSES), C("notes")],
+                                   E("classification", D.CATEGORY_CLASSES), C("notes")],
          ("language", "profile", "category_normalized"), "Google categories: INCLUDE, EXCLUDE, CONDITIONAL"),
     _cfg("biz_cfg_title_rule", [PROFILE, C("pattern", "String"), C("pattern_normalized", "String"),
-                                C("match_type", LC, D.TITLE_MATCH_TYPES), C("rule_class", LC, D.TITLE_RULE_CLASSES),
-                                C("reason_code", LC, D.TITLE_REASONS), C("notes")],
+                                E("match_type", D.TITLE_MATCH_TYPES), E("rule_class", D.TITLE_RULE_CLASSES),
+                                E("reason_code", D.TITLE_REASONS), C("notes")],
          ("profile", "pattern_normalized"), "Exclusions by name (tab Name exclusions)"),
-    _cfg("biz_cfg_word_list", [PROFILE, C("language", NLC, D.LANGUAGES), C("list_name", LC, D.WORD_LISTS),
-                               C("value", "String"), C("kind", NLC, D.SHARED_DOMAIN_KINDS),
-                               C("priority", "Nullable(UInt16)")],
-         ("profile", "language", "list_name", "value"),
-         "Plain lists of words: NAME_STOPWORD (generic words of names, B.12), LEGAL_FORM (normalized, removed "
-         "from names), POOL_SIGNAL (pool words of the filter, normalized), SHARED_DOMAIN (not an own website: "
-         "kind SOCIAL, SITE_BUILDER…) and PAGE_PRIORITY (pages crawled first, by priority)"),
-    _cfg("biz_cfg_brand", [C("brand", "String"), C("owner", LC, D.BRAND_OWNERS), C("brand_group", "Nullable(UInt8)"),
+    _cfg("biz_cfg_pool_signal", [C("language", LC, D.LANGUAGES), PROFILE, C("stem", "String")],
+         ("language", "profile", "stem"), "Stems that signal a pool business (tab Pool words)"),
+    _cfg("biz_cfg_brand", [C("brand", "String"), E("owner", D.BRAND_OWNERS), C("brand_group", "Nullable(UInt8)"),
                            C("aliases", "Array(String)", default="[]"), C("disambiguation_note"), C("notes")],
          ("brand",), "Competitor brands (groups 1-3) and Fluidra brands (tab Brands)"),
-    _cfg("biz_cfg_matching_rule", [C("signal", LC, D.MATCH_SIGNALS), C("strength", LC, D.SIGNAL_STRENGTHS),
+    _cfg("biz_cfg_shared_domain", [C("domain", "String"), E("kind", D.SHARED_DOMAIN_KINDS)],
+         ("domain",), "Social networks, site builders, directories, marketplaces, email providers",
+         country_key=False),
+    _cfg("biz_cfg_name_stopword", [C("language", NLC, D.LANGUAGES), C("word", "String")],
+         ("language", "word"), "Generic sector words that do not make a name distinctive"),
+    _cfg("biz_cfg_page_priority", [C("pattern", "String"), C("priority", "UInt16", default="100")],
+         ("pattern",), "URL path fragments crawled first", country_key=False),
+    _cfg("biz_cfg_matching_rule", [E("signal", D.MATCH_SIGNALS), E("strength", D.SIGNAL_STRENGTHS),
                                    C("threshold", "Nullable(Float32)"), C("notes")],
          ("signal",), "Customer matching signals and thresholds"),
-    _cfg("biz_cfg_source_column", [C("source_system", LC), C("entity", LC, D.SOURCE_ENTITIES),
+    _cfg("biz_cfg_source_column", [C("source_system", LC), E("entity", D.SOURCE_ENTITIES),
                                    C("subsidiary_code"), C("source_column", "String"), C("target_column", "String"),
-                                   C("transform", LC, D.SOURCE_TRANSFORMS), C("value_map"),
+                                   E("transform", D.SOURCE_TRANSFORMS), C("value_map"),
                                    C("coordinate_precision", NLC, D.COORDINATE_PRECISIONS)],
-         ("source_system", "source_column"), "Column mapping of every input file format"),
-    _cfg("biz_cfg_strategic_zone", [C("admin_level", LC, D.AREA_LEVELS), C("admin_code", "String"),
-                                    C("admin_name", "String"), C("quadrant", LC, D.QUADRANTS),
+         ("source_system", "source_column"), "Column mapping of every input file format", country_key=False),
+    _cfg("biz_cfg_strategic_zone", [E("admin_level", D.AREA_LEVELS), C("admin_code", "String"),
+                                    C("admin_name", "String"), E("quadrant", D.QUADRANTS),
                                     C("market_eur", "Nullable(Float64)", money=True),
                                     C("fluidra_share", "Nullable(Float32)"), C("model_version", "String")],
          ("admin_level", "admin_code"), "TWP's quadrant of every subregion (tab Admin divisions, column Zone)"),
-    _cfg("biz_cfg_scoring_rule", [PROFILE, C("factor", LC, D.SCORING_FACTORS), C("bucket_code", LC),
+    _cfg("biz_cfg_scoring_rule", [PROFILE, E("factor", D.SCORING_FACTORS), C("bucket_code", LC),
                                   C("bucket_description", "String"), C("points", "Decimal(5, 2)"),
                                   C("sort_order", "UInt8", default="0")],
          ("profile", "factor", "bucket_code"), "Points per factor and bucket (tab Scoring)"),
-    _cfg("biz_cfg_rating_band", [C("rating", LC, D.RATINGS), C("min_score", "Decimal(5, 2)")],
+    _cfg("biz_cfg_rating_band", [E("rating", D.RATINGS), C("min_score", "Decimal(5, 2)")],
          ("rating",), "Rating thresholds (>=), increasing from COLD to HOT"),
     _cfg("biz_cfg_validation_reason", [C("reason_code", LC, D.VALIDATION_REASONS), C("label", "String"),
                                        C("requires_customer_code", "UInt8", default="0"),
-                                       C("requires_duplicate_of", "UInt8", default="0"),
-                                       C("applies_to_profiles", "Array(String)", default="[]")],
-         ("reason_code",), "Rejection reasons of the human validation (tab Rejection reasons)"),
-    _cfg("biz_cfg_category_of_interest", [C("rule_order", "UInt16"), C("offering", NLC, D.OFFERINGS),
-                                          C("company_type", NLC, D.COMPANY_TYPES),
-                                          C("pool_focus", NLC, D.POOL_FOCUSES), C("category_of_interest", "String")],
+                                       C("requires_duplicate_of", "UInt8", default="0")],
+         ("reason_code",), "Rejection reasons of the human validation (tab Rejection reasons)", country_key=False),
+    _cfg("biz_cfg_category_of_interest", [C("rule_order", "UInt16"), E("offering", D.OFFERINGS, null=True),
+                                          E("company_type", D.COMPANY_TYPES, null=True),
+                                          E("pool_focus", D.POOL_FOCUSES, null=True), C("category_of_interest", "String")],
          ("rule_order",), "Business type -> Salesforce Category of Interest; first matching row wins"),
     _cfg("biz_cfg_sales_owner", [C("subregion_code"), C("owner_first_name", "String"),
                                  C("owner_last_name", "String")],
          ("subregion_code",), "Salesforce owner per subregion; subregion_code NULL = country default"),
-    _cfg("biz_cfg_export_column", [C("target", LC, D.EXPORT_TARGETS), C("column_order", "UInt16"),
-                                   C("column_name", "String"), C("source_kind", LC, D.EXPORT_SOURCE_KINDS),
+    _cfg("biz_cfg_export_column", [E("target", D.EXPORT_TARGETS), C("column_order", "UInt16"),
+                                   C("column_name", "String"), E("source_kind", D.EXPORT_SOURCE_KINDS),
                                    C("source_value", "String"), C("source_field"), C("default_value"),
-                                   C("format", LC, D.EXPORT_FORMATS)],
-         ("target", "column_order"), "Columns of the output files (tab Salesforce and MC export)"),
+                                   E("format", D.EXPORT_FORMATS)],
+         ("target", "country", "column_order"), "Columns of the output files (tab Salesforce and MC export)"),
     _cfg("biz_cfg_value_map", [C("map_name", LC), C("source_value", "String"), C("target_value", "String")],
-         ("map_name", "source_value"), "Value translations when reading files and exporting"),
+         ("map_name", "country", "source_value"), "Value translations when reading files and exporting"),
+    _cfg("biz_cfg_legal_form", [C("form_normalized", "String")],
+         ("form_normalized",), "Legal forms removed from names, longest first"),
     _cfg("biz_cfg_control_set", [C("source", LC), C("name", "String"), C("domain"), C("phone"),
-                                 C("expected", LC, ("MUST_INCLUDE", "MUST_EXCLUDE")), C("expected_reason")],
+                                 E("expected", ("MUST_INCLUDE", "MUST_EXCLUDE")), C("expected_reason")],
          ("source", "name"), "Acceptance control set (DF.12)"),
-    _cfg("biz_cfg_run_parameter", [C("parameter", LC), C("value", NS), C("value_type", LC, D.VALUE_TYPES),
+    _cfg("biz_cfg_run_parameter", [C("parameter", LC), C("value", "String", default="''"), E("value_type", D.VALUE_TYPES),
                                    C("unit"), C("notes")],
          ("parameter",), "Spending caps, crawl limits, model and other technical parameters (Annex B.22)"),
 ]}
@@ -170,14 +182,14 @@ _PART = "(ifNull(country, ''), toYYYYMM(inserted_at))"
 WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
     Table(DB["biz"], "biz_lead_validation", [
         C("business_id", "UInt64"), C("profile", LC, D.PROFILES), C("country", LC, D.COUNTRIES), C("run_id", "String"),
-        C("capture_batch_id"), C("decision", LC, D.VALIDATION_DECISIONS),
-        C("exclusion_reason", NLC, D.VALIDATION_REASONS), C("subsidiary_code"), C("customer_code"),
+        C("capture_batch_id"), E("decision", D.VALIDATION_DECISIONS),
+        C("exclusion_reason", NS, D.VALIDATION_REASONS), C("subsidiary_code"), C("customer_code"),
         C("duplicate_of", "Nullable(UInt64)"), C("comment"), C("approval_scope", NLC, D.APPROVAL_SCOPES),
         C("active_filter"), C("reviewed_by", "String"), C("inserted_at", TS, default="now64(3)")],
         key=("business_id", "profile"), order_by=("country", "business_id"), style_a=True,
         comment="Sales Ops decision per lead; current = argMax by (inserted_at, reviewed_by)"),
     Table(DB["biz"], "biz_run_approval", [
-        C("run_id", "String"), C("approval_type", LC, D.APPROVAL_TYPES),
+        C("run_id", "String"), E("approval_type", D.APPROVAL_TYPES),
         C("approved_amount_usd", "Nullable(Decimal(10, 2))", money=True), C("comment"), C("approved_by", "String"),
         C("inserted_at", TS, default="now64(3)")],
         key=("run_id", "approval_type"), order_by=("run_id",), style_a=True,
@@ -187,10 +199,10 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         C("requested_by", "String"), C("inserted_at", TS, default="now64(3)")],
         key=(), order_by=("inserted_at",), style_a=True, comment="Businesses that must not be shown again"),
     Table(DB["biz"], "biz_run_request", [
-        C("request_id", "String"), C("run_type", LC, D.RUN_TYPES), C("country", LC, D.COUNTRIES), PROFILE,
+        C("request_id", "UUID", default="generateUUIDv4()"), E("run_type", D.RUN_TYPES), C("country", LC, D.COUNTRIES), PROFILE,
         C("capture_batch_id"), C("search_terms", "Array(String)", default="[]"),
-        C("area_ids", "Array(String)", default="[]"), C("max_places_per_search", "Nullable(UInt16)"),
-        C("subdivide", "UInt8", default="0"), C("llm_mode", LC, D.LLM_MODES), C("max_leads", "Nullable(UInt32)"),
+        C("area_ids", "Array(String)", default="[]"), C("max_places_per_search", "UInt16", default="0"),
+        C("subdivide", "UInt8", default="0"), E("llm_mode", D.LLM_MODES), C("max_leads", "Nullable(UInt32)"),
         C("requested_by", "String"), C("inserted_at", TS, default="now64(3)")],
         key=("request_id",), order_by=("inserted_at",), style_a=True,
         comment="Run requests, only used if Intelek cannot call the orchestrator"),
@@ -385,24 +397,29 @@ def create_table_sql(t: Table) -> str:
 
 
 def current_view_sql(t: Table) -> str:
-    """biz_cfg_<name>_current: the current row of each key with active = 1, what Intelek reads (DT.2.1)."""
+    """biz_<name>_current: the current row of each key (DT.1, DT.2.1), what Intelek reads. For biz_cfg_*, only
+    the rows with active = 1; for the tables Intelek writes, the latest per key, ties broken by its author
+    column (reviewed_by, approved_by…). A table without a key (biz_suppression_request) has every row current."""
+    if not t.key:
+        return f"CREATE OR REPLACE VIEW {t.db}.{t.name}_current AS\nSELECT * FROM {t.fqn}"
     # Columns qualified with `src.`: an alias equal to a column name inside an aggregate
     # (argMax(x, …) AS x) is a cyclic alias for ClickHouse.
+    by = "updated_by" if "updated_by" in t.names else next(c for c in t.names if c.endswith("_by"))
     key = [f"src.{t.physical(k)} AS {t.physical(k)}" for k in t.key]
-    order = "(src.inserted_at, src.updated_by)"
+    order = f"(src.inserted_at, src.{t.physical(by)})"
     others = [f"    argMax(src.{t.physical(c)}, {order}) AS {t.physical(c)}" for c in t.names
               if c not in t.key and c != "inserted_at"]
     return (f"CREATE OR REPLACE VIEW {t.db}.{t.name}_current AS\nSELECT\n    "
             + ",\n    ".join(key) + ",\n" + ",\n".join(others)
             + ",\n    max(src.inserted_at) AS inserted_at\n"
-            f"FROM {t.fqn} AS src\nGROUP BY {', '.join('src.' + t.physical(k) for k in t.key)}\n"
-            f"HAVING {t.physical('active')} = 1")
+            f"FROM {t.fqn} AS src\nGROUP BY {', '.join('src.' + t.physical(k) for k in t.key)}"
+            + (f"\nHAVING {t.physical('active')} = 1" if "active" in t.names else ""))
 
 
 def all_ddl() -> list[str]:
     stmts = [f"CREATE DATABASE IF NOT EXISTS {db}" for db in DB.values()]
     stmts += [create_table_sql(t) for t in ALL_TABLES.values()]
-    stmts += [current_view_sql(t) for t in CONFIG_TABLES.values()]
+    stmts += [current_view_sql(t) for t in {**CONFIG_TABLES, **WRITEBACK_TABLES}.values()]
     return stmts
 
 

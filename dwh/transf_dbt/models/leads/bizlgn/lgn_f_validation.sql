@@ -22,7 +22,7 @@ FROM (
         coalesce(al.surviving_id, src.pk_business_id)             AS business_id,
         src.pk_profile                                            AS profile,
         src.des_country                                           AS country,
-        src.des_decision                                          AS decision,
+        toString(src.des_decision)                                          AS decision,
         src.des_exclusion_reason                                  AS exclusion_reason,
         src.des_customer_code                                     AS customer_code,
         src.val_duplicate_of                                      AS duplicate_of,
@@ -33,7 +33,7 @@ FROM (
         src.inserted_at                                           AS inserted_at
     FROM {{ source('writeback', 'biz_lead_validation') }} AS src
     LEFT JOIN {{ ref('lgn_d_business_alias') }} AS al ON al.old_id = src.pk_business_id
-    WHERE NOT (isNotNull(al.surviving_id) AND src.des_decision = 'EXCLUDED'
+    WHERE NOT (isNotNull(al.surviving_id) AND toString(src.des_decision) = 'EXCLUDED'
                AND ifNull(src.des_exclusion_reason, '') = 'DUPLICATE')
 ) AS v
 GROUP BY v.business_id, v.profile

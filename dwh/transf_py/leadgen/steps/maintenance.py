@@ -163,11 +163,9 @@ def reject(store, capture_batch_id: str, business_id: int, reason: str, by: str,
            subsidiary_code: str | None = None, duplicate_of: int | None = None, comment: str | None = None) -> None:
     batch = store.select("capture_batch", {"capture_batch_id": capture_batch_id})[0]
     cfg = RunContext(store, "", "", batch["country"], batch["profile"], by).config()
-    r = cfg.validation_reasons().get(reason)          # only the reasons that apply to the batch's profile
+    r = cfg.validation_reasons().get(reason)
     if r is None:
-        known = {x["reason_code"] for x in cfg.rows("biz_cfg_validation_reason")}
-        raise ValueError(f"rejection reason {reason} does not apply to profile {batch['profile']}" if reason in known
-                         else f"unknown rejection reason {reason}")
+        raise ValueError(f"unknown rejection reason {reason}")
     if r.get("requires_customer_code") and not customer_code:
         raise ValueError(f"{reason} needs the customer code")
     if r.get("requires_duplicate_of") and not duplicate_of:
