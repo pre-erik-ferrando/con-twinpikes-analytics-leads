@@ -23,8 +23,8 @@ lectura de las webs.
 | Captación | `leadgen.py capture` | Una tanda de captación (`capture_batch`): encontrados, excluidos por el filtro y por ser cliente, estimación de coste del enriquecimiento |
 | Enriquecimiento | `leadgen.py enrich` | Webs leídas, análisis del modelo comprobado, segundo cruce con clientes, puntuación y Rating |
 | Validación | Intelek (o `review`, `reject`, `approve-rest`) | Rechazos con motivo; el resto aprobado con alcance explícito |
-| Exportación | `leadgen.py export` + `confirm-export` | Fichero de Salesforce; Published al confirmar la subida |
-| Estado en Salesforce (mensual) | `leadgen.py load-sf-status` | Los descartados no vuelven a salir; mapa 3 por zona y mes |
+| Exportación | `leadgen.py export` + `confirm-export` | Fichero de Salesforce; Published al exportar (`confirm-export --status FAILED` si la subida falla) |
+| Estado en Salesforce (mensual) | `leadgen.py load-sf-status` | Los descartados no vuelven a salir |
 | Actualización mensual | `load-customers` + `rematch` | Los leads que ya son clientes se descualifican |
 
 Estados del lead (DF.4), calculados en `lgn_v_lead.des_status`: Found, Excluded by engine, To review,

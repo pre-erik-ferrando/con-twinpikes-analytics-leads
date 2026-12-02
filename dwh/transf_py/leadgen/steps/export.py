@@ -2,7 +2,8 @@
 
 Only Approved leads go: current decision ACCEPTED, not exported before (a FAILED export can be
 regenerated), still not a customer after the latest match (the monthly rematch disqualifies them), not
-excluded, not suppressed (an erasure request after the approval still keeps it out). The export is GENERATED; `confirm` marks it UPLOADED (the leads become Published) or FAILED.
+excluded, not suppressed (an erasure request after the approval still keeps it out). The export is GENERATED and its leads become Published (DF.4,
+DT.8.5); `confirm` may mark it UPLOADED, or FAILED to export them again.
 While the Market Cockpit is in use, the same file is loaded there (v3.3 DT.8.5).
 """
 from __future__ import annotations
@@ -44,7 +45,7 @@ def approved_leads(store, country: str, profile: str, business_ids: set[int] | N
 
 
 def lead_fields(store, cfg, country: str, profile: str, ids: list[int]) -> list[dict]:
-    """The fields export columns can point to (same names as lgn_v_salesforce_export)."""
+    """The fields export columns can point to."""
     views = business_views(store, country, set(ids))
     web = current_web(store, country, profile, set(ids))
     scores = store.lead_scores(country, profile, ids)          # live, computed in SQL (lgn_f2_score)
@@ -146,7 +147,8 @@ def run_export(store, capture_batch_id: str, requested_by: str, out_dir: Path) -
 
 
 def confirm(store, export_id: str, status: str, by: str) -> int:
-    """UPLOADED (the leads become Published) or FAILED (they can be exported again)."""
+    """UPLOADED (a record; the leads are Published since the export) or FAILED (they leave Published and can be
+    exported again)."""
     if status not in ("UPLOADED", "FAILED"):
         raise ValueError("status must be UPLOADED or FAILED")
     rows = store.select("export_lead_out", {"export_id": export_id})

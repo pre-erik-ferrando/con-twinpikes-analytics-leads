@@ -38,7 +38,7 @@ python leadgen.py enrich --capture-batch cb_…                                 
 python leadgen.py review --capture-batch cb_…                                    # or Intelek, lgn_v_validation_queue
 python leadgen.py approve-rest --capture-batch cb_… --yes
 python leadgen.py export --capture-batch cb_… --out exports/
-python leadgen.py confirm-export exp_… --status UPLOADED
+python leadgen.py confirm-export exp_… --status FAILED       # only if the upload failed: export again
 ```
 
 Step by step, with the monthly tasks: [Operación](docs/outline/operacion.md).

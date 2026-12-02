@@ -12,7 +12,7 @@ from leadgen.loaders import load_customers
 from leadgen.llm import LLMResult
 from leadgen.state import RunContext, current_validations, latest, published_ids
 from leadgen.steps import maintenance
-from leadgen.steps.capture import CaptureRequest, RunFailed, run_capture, run_import_list
+from leadgen.steps.capture import CaptureRequest, RunFailed, resume_capture, run_capture, run_import_list
 from leadgen.steps.enrich import EnrichRequest, resume_enrich, run_enrich
 from leadgen.steps.export import confirm, run_export
 from leadgen.steps.maintenance import apply_sf_status, approve_rest, reject, run_rematch, to_review
@@ -42,7 +42,8 @@ def _customers(store, tmp_path: Path):
 
 def _capture(store, items=ITEMS, **kw):
     return run_capture(store, FakeCapturer(items),
-                       CaptureRequest("AT", "POOL_SPECIALIST", ["AT-501"], ["Poolbau"], "sales.ops", 20, **kw))
+                       CaptureRequest("AT", "POOL_SPECIALIST", ["AT-501"], ["Poolbau"], "sales.ops", 20,
+                                      **{"approve_stale_extract": True, **kw}))
 
 
 def test_full_flow(store, tmp_path):
@@ -90,7 +91,7 @@ def test_full_flow(store, tmp_path):
     assert row["Rating"] is None                     # no SQL engine in memory: the Rating is checked in tests_db
     assert row["Lead code"] == f"AT-{huber['business_id']}" and row["Currency"] == "EUR"
     assert row["E-Commerce"] == "True" and row["Category of Interest"] == "Pool Products & Services"
-    assert huber["business_id"] not in published_ids(store, "AT")
+    assert huber["business_id"] in published_ids(store, "AT")                 # Published at export (DF.4)
     assert run_export(store, batch, "sales.ops", tmp_path / "exports")[1]["exported"] == 0     # exported once
     confirm(store, xs["export_id"], "UPLOADED", "sales.ops")
     assert huber["business_id"] in published_ids(store, "AT")
@@ -131,6 +132,23 @@ def test_rematch_disqualifies_unpublished_leads(store, tmp_path):
     assert x["exported"] == 0                              # disqualified: not exported
 
 
+def test_rematch_disqualifies_published_leads(store, tmp_path):
+    # DF.6: approved or published leads that turn out to be customers are disqualified
+    ctx, _ = _capture(store, ITEMS[:1])
+    run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops"))
+    approve_rest(store, ctx.capture_batch_id, "ops")
+    _, x = run_export(store, ctx.capture_batch_id, "ops", tmp_path)
+    confirm(store, x["export_id"], "UPLOADED", "ops")
+    f = tmp_path / "c.csv"
+    f.write_text("customer_number,customer_name_original,Address,postal_code_normalized,city_normalized,country_code,"
+                 "phone_normalized,vat_id_normalized,email_normalized,corporate_email_domain,Latitude,Longitude\n"
+                 "C1,Huber,Weg,5020,Salzburg,AT,,ATU12345678,,,,\n", encoding="utf-8")
+    cfg = RunContext(store, "t", "LOAD", "AT", "POOL_SPECIALIST", "t").config()
+    load_customers(store, cfg, f, "AT", "TWP_SHEET_AT", "AT", store.now().date().isoformat(), "ops")
+    _, s = run_rematch(store, "AT", "ops")
+    assert s["new_customers"] == 1 and s["published_disqualified"] == 1
+
+
 def test_batch_mode_and_resume(store):
     ctx, _ = _capture(store, ITEMS[:1])
     prov = FakeProvider()
@@ -167,7 +185,7 @@ def test_cost_above_threshold_waits_for_approval(store):
     ctx, _ = _capture(store, ITEMS[:1], approve_cost_usd=1)          # the capture is above the threshold too
     prov = FakeProvider()
     ectx, s = run_enrich(store, prov, crawler(), EnrichRequest(ctx.capture_batch_id, "ops"))
-    assert ectx.state == "AWAITING_COST_APPROVAL" and not prov.sent
+    assert ectx.state == "NEEDS_APPROVAL" and not prov.sent
     assert resume_enrich(store, prov, crawler(), ectx.run_id)[1]["message"] == "no COST approval yet"
     store.insert("biz_run_approval", [{"run_id": ectx.run_id, "approval_type": "COST", "approved_amount_usd": 5,
                                        "approved_by": "boss"}])
@@ -186,8 +204,8 @@ def test_overlapping_area_is_rejected_while_running(store):
 def test_stale_extract_blocks(store, tmp_path):
     _customers(store, tmp_path)
     store.advance(days=40)
-    with pytest.raises(RunFailed, match="days old"):
-        _capture(store)
+    ctx, s = _capture(store, approve_stale_extract=False)
+    assert ctx.state == "NEEDS_APPROVAL" and "days old" in s["needs_approval"]
 
 
 def test_profile_without_rules_cannot_enrich(store):
@@ -252,7 +270,7 @@ def _exported(store, tmp_path):
 
 def test_failed_export_lead_can_be_reopened(store, tmp_path):
     batch, export_id, bid = _exported(store, tmp_path)
-    with pytest.raises(ValueError, match="confirm it FAILED"):
+    with pytest.raises(ValueError, match="confirm the export FAILED"):
         maintenance.reopen(store, batch, bid, "ops")
     store.advance(seconds=1)
     confirm(store, export_id, "FAILED", "ops")
@@ -387,10 +405,42 @@ def test_capture_estimates_apify_before_calling(store):
     assert _ledger(store, ctx.run_id, "ESTIMATED", "APIFY") == [0.14]        # 1 query x 20 places x 0.007
 
 
+def test_no_customer_extract_waits_for_approval(store):
+    # DT.5.1.3: a run needs a recent extract of its country, none at all too; DT.9.2: it waits in NEEDS_APPROVAL
+    cap = FakeCapturer(ITEMS[:1])
+    ctx, s = run_capture(store, cap, CaptureRequest("AT", "POOL_SPECIALIST", ["AT-501"], ["Poolbau"], "ops", 20))
+    assert ctx.state == "NEEDS_APPROVAL" and "no customer extract for AT" in s["needs_approval"] and not cap.calls
+    assert resume_capture(store, cap, ctx.run_id)[0].state == "NEEDS_APPROVAL"          # nothing approved yet
+    store.insert("biz_run_approval", [{"run_id": ctx.run_id, "approval_type": "STALE_CUSTOMER_EXTRACT",
+                                       "approved_by": "boss"}])
+    assert resume_capture(store, cap, ctx.run_id)[0].state == "CLOSED" and cap.calls
+
+
+def test_approval_with_the_request_does_not_wait(store):
+    ctx, _ = _capture(store, ITEMS[:1])
+    assert ctx.state == "CLOSED"
+    assert store.select("biz_run_approval", {"run_id": ctx.run_id})[0]["comment"] == "no customer extract for AT"
+
+
+def test_import_list_waits_for_approval_and_resumes_with_its_rows(store, tmp_path):
+    from leadgen.loaders import load_import_list
+    f = tmp_path / "list.csv"
+    f.write_text("company_name,city\nPoolbau Huber,Salzburg\n", encoding="utf-8")
+    file_id, rows = load_import_list(store, f, "AT", "POOL_SPECIALIST", "ops")
+    cap = FakeCapturer(ITEMS[:1])
+    ctx, _ = run_import_list(store, cap, CaptureRequest("AT", "POOL_SPECIALIST", [], [], "ops", import_rows=rows,
+                                                        import_file_id=file_id))
+    assert ctx.state == "NEEDS_APPROVAL" and not cap.calls
+    store.insert("biz_run_approval", [{"run_id": ctx.run_id, "approval_type": "STALE_CUSTOMER_EXTRACT",
+                                       "approved_by": "boss"}])
+    ctx2, s = resume_capture(store, cap, ctx.run_id)
+    assert ctx2.state == "CLOSED" and [c["locationQuery"] for c in cap.calls] == ["Salzburg, Austria"]
+
+
 def test_capture_sends_the_area_outline_not_its_name(store):
     cap = FakeCapturer(ITEMS[:1])
     run_capture(store, cap, CaptureRequest("AT", "POOL_SPECIALIST", ["AT-501", "AT-S-SALZBURG"], ["Poolbau"],
-                                           "ops", 20))
+                                           "ops", 20, approve_stale_extract=True))
     district, state = cap.calls
     for sent in (district, state):        # by name alone Apify returns nothing (exploration/findings.md)
         assert (sent["countryCode"], sent["state"], sent["county"], sent["locationQuery"]) == ("", "", "", "")
@@ -403,7 +453,7 @@ def test_import_list_sends_city_and_country_as_free_text(store):
     cap = FakeCapturer(ITEMS[:1])
     rows = [{"name": "Poolbau Huber", "city": "Salzburg"}, {"name": "Poolbau Huber", "city": None}]
     ctx, summary = run_import_list(store, cap, CaptureRequest("AT", "POOL_SPECIALIST", [], [], "ops",
-                                                              import_rows=rows))
+                                                              import_rows=rows, approve_stale_extract=True))
     assert [c["locationQuery"] for c in cap.calls] == ["Salzburg, Austria", "Austria"]
     for sent in cap.calls:        # a city by name in the structured fields returns nothing (findings.md)
         assert (sent["countryCode"], sent["city"]) == ("", "") and "customGeolocation" not in sent
@@ -429,22 +479,29 @@ def test_capture_without_boundary_fails_before_spending(store):
     store.advance(seconds=1)
     cap = FakeCapturer(ITEMS[:1])
     with pytest.raises(RunFailed, match="no boundary for areas AT-502"):
-        run_capture(store, cap, CaptureRequest("AT", "POOL_SPECIALIST", ["AT-502"], ["Poolbau"], "ops", 20))
+        run_capture(store, cap, CaptureRequest("AT", "POOL_SPECIALIST", ["AT-502"], ["Poolbau"], "ops", 20,
+                                               approve_stale_extract=True))
     assert not cap.calls
 
 
-def test_capture_above_threshold_needs_approval_with_the_request(store):
+def test_capture_above_threshold_waits_for_approval(store):
     _threshold(store, 0.1)
     cap = FakeCapturer(ITEMS[:1])
-    with pytest.raises(RunFailed, match="--approve-cost 0.14"):
-        run_capture(store, cap, CaptureRequest("AT", "POOL_SPECIALIST", ["AT-501"], ["Poolbau"], "ops", 20))
-    assert not cap.calls                                                     # nothing spent
-    with pytest.raises(RunFailed, match="above the approval threshold"):    # approving less is not enough
-        _capture(store, ITEMS[:1], approve_cost_usd=0.10)
+    ctx, s = _capture(store, ITEMS[:1], approve_cost_usd=0.10)              # approving less is not enough
+    assert ctx.state == "NEEDS_APPROVAL" and "--amount 0.14" in s["needs_approval"]
+    assert resume_capture(store, cap, ctx.run_id)[0].state == "NEEDS_APPROVAL" and not cap.calls   # nothing spent
+    store.insert("biz_run_approval", [{"run_id": ctx.run_id, "approval_type": "COST", "approved_amount_usd": 0.14,
+                                       "approved_by": "boss"}])
+    assert resume_capture(store, cap, ctx.run_id)[0].state == "CLOSED" and cap.calls
+
+
+def test_capture_cost_approved_with_the_request_does_not_wait(store):
+    _threshold(store, 0.1)
     ctx, _ = _capture(store, ITEMS[:1], approve_cost_usd=0.14)
     assert ctx.state == "CLOSED"
     appr = store.select("biz_run_approval", {"run_id": ctx.run_id})
-    assert [(a["approval_type"], a["approved_by"]) for a in appr] == [("COST", "sales.ops")]
+    assert sorted((a["approval_type"], a["approved_by"]) for a in appr) == [("COST", "sales.ops"),
+                                                                           ("STALE_CUSTOMER_EXTRACT", "sales.ops")]
 
 
 def test_reject_reason_must_apply_to_the_profile(store):
@@ -662,7 +719,8 @@ class _FailingCapturer(FakeCapturer):
 
 
 def test_failed_capture_is_retried_paying_only_the_missing_calls(store):
-    req = CaptureRequest("AT", "POOL_SPECIALIST", ["AT-501"], ["Poolbau", "Poolshop"], "ops", 20)
+    req = CaptureRequest("AT", "POOL_SPECIALIST", ["AT-501"], ["Poolbau", "Poolshop"], "ops", 20,
+                         approve_stale_extract=True)
     with pytest.raises(ConnectionError):
         run_capture(store, _FailingCapturer(ITEMS, fail_on=2), req)
     failed = [r for r in store.select("pipeline_run") if r["state"] == "FAILED"][0]["run_id"]
@@ -677,7 +735,7 @@ def test_failed_capture_is_retried_paying_only_the_missing_calls(store):
 
 
 def test_interrupted_capture_fails_and_frees_its_areas(store):
-    req = CaptureRequest("AT", "POOL_SPECIALIST", ["AT-501"], ["Poolbau"], "ops", 20)
+    req = CaptureRequest("AT", "POOL_SPECIALIST", ["AT-501"], ["Poolbau"], "ops", 20, approve_stale_extract=True)
     with pytest.raises(KeyboardInterrupt):
         run_capture(store, _FailingCapturer(ITEMS, fail_on=1, error=KeyboardInterrupt), req)
     assert [r["state"] for r in store.select("pipeline_run")][-1] == "FAILED"

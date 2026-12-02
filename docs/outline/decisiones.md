@@ -16,7 +16,7 @@ Estado: **Hecho** (ya en el código o la configuración), **Propuesto** (nuestro
 |---|---|---|
 | La zona se envía como contorno del mapa, no por nombre | Hecho | Por nombre, el actor devuelve 0 fichas |
 | Captación y enriquecimiento son dos ejecuciones separadas | Hecho | El modelo en lote puede tardar horas |
-| Coste alto o extracto de clientes antiguo: se aprueba al lanzar (`--approve-cost`, `--approve-stale-extract`), no queda esperando | Hecho | La ejecución nace al lanzarla |
+| Coste alto, o extracto de clientes antiguo o inexistente: además de aprobarse mientras la captación espera en `NEEDS_APPROVAL` (como dice la definición), se puede aprobar al lanzarla (`--approve-cost`, `--approve-stale-extract`) | Hecho (02-12) | Quien lanza la captación suele ser quien la aprueba: así no hace falta un `resume` |
 | Un mismo idioma del actor para todas las búsquedas (Suiza francesa e italiana) | Por comprobar | Las categorías de TWP solo están en alemán |
 
 ### 2. Filtro de relevancia
@@ -33,8 +33,6 @@ Estado: **Hecho** (ya en el código o la configuración), **Propuesto** (nuestro
 | Cambio | Estado | Por qué |
 |---|---|---|
 | El motivo del cruce está en inglés | Hecho | La DataApp y Salesforce están en inglés |
-| Un país sin extracto de clientes sigue sin cruce, con aviso (la definición lo bloquea) | Hecho, por decidir | No ha hecho falta cambiarlo |
-| El recruce mensual lista los leads publicados que resultan ser clientes, no los descalifica | Hecho, por decidir | No ha hecho falta cambiarlo |
 | Identificadores de las sociedades de Fluidra; extractos de AT y CH más recientes | Preguntado (19-11) | Sin ellos, falta una señal y hay que aprobar extractos antiguos |
 | Nueva señal `NAME_CONTAINED` [PROPUESTA]: si el nombre del cliente tiene al menos dos palabras distintivas, todas están en el nombre del lead y coincide el código postal o la ciudad, es cliente sin pasar por el modelo. Si no, no hace nada (ni candidato) | Hecho (30-11) | La primera versión (una palabra bastaba y sin misma zona iba de candidato) marcó como clientes a jardineros por «Gartengestaltung» o «Landschaftsbau»: el recruce no llama al modelo y un candidato sin respuesta cuenta como cliente. «Max und Michi - Poolbau» (Rosenheim) salió como lead siendo el cliente 500113022 «MAX UND MICHI» (83101): la palabra «Poolbau» bajaba la similitud a 76, por debajo de 85, y no llegaba ni al modelo |
 
@@ -77,7 +75,7 @@ Sin cambios sobre la definición.
 
 | Cambio | Estado | Por qué |
 |---|---|---|
-| Published al confirmar la carga (UPLOADED), no al exportar | Hecho, por decidir | Falta saber qué entiende TWP por Published |
+| Si la carga del fichero falla, `confirm-export --status FAILED` saca sus leads de Published para volver a exportarlos | Hecho (02-12) | La definición no prevé que falle la carga; sin esto, un lead de una carga fallida no llegaría nunca a Salesforce |
 | Propietario por defecto por país mientras Fluidra no rellene la tabla de comerciales | Preparado: falta el nombre | La pestaña está vacía en el Excel v4. El código lo admite (fila sin subregión en `biz_cfg_sales_owner`), pero nadie ha dado ese propietario: hasta entonces la exportación se bloquea |
 | Sin destino COCKPIT; el cockpit carga el fichero de Salesforce | Hecho | Definición v3.3 |
 
@@ -103,7 +101,8 @@ Sin cambios sobre la definición.
 | Cubiertas en el prompt (DT.10) | Es lead quien «mantiene, limpia o repara» piscinas; la reparación de robots y las cubiertas o cerramientos son WEAK_UNVERIFIED | No es lead (NOT_VALID) quien solo vende, fabrica o instala cubiertas, cerramientos o techos de piscina. La reparación vuelve a ser como en la definición (TWP, 30-11-2026). Cambia `prompt_version`, así que el modelo vuelve a analizar todas las empresas | Pedido por TWP, aplicado el 25-11-2026 (del 25-11 al 30-11 también se excluyeron los reparadores) |
 | Segunda comprobación (DT.10) | Una sola llamada al modelo por empresa | Una segunda llamada para cada lead VALID y cada REVIEW con contenido en la web, con el perfil ideal que describió TWP el 01-12-2026 (ver «5. Modelo»); la facturación del criterio de foco se sustituye por lo que se ve en la web | Pedido por TWP el 30-11-2026 para reducir falsos positivos |
 | Palabras de piscina del filtro | `pool`, `schwimmbad`, `schwimmbecken`, `schwimmteich`, `naturpool` | Se añade `badeteich` (sinónimo de Schwimmteich) | En Rosenheim (DE, 25-11-2026) se excluyó a un constructor de Badeteiche, que el prompt da por válido. [PROPUESTA] decidido el 25-11-2026 |
-| Estados de una ejecución (DT.9.2) | `NEEDS_APPROVAL`, `PHASE_A_RUNNING`, `PHASE_B_RUNNING` | Captación y enriquecimiento son ejecuciones separadas: `AWAITING_COST_APPROVAL`, `RUNNING`, `AWAITING_BATCHES`, `COLLECTING`; más `CANCELLED` (`cancel`) | Revisión técnica: las dos fases son dos ejecuciones. Los nombres dicen en qué espera cada una |
+| Estados de una ejecución (DT.9.2) | `NEEDS_APPROVAL`, `PHASE_A_RUNNING`, `PHASE_B_RUNNING` | Captación y enriquecimiento son ejecuciones separadas: `NEEDS_APPROVAL`, `RUNNING`, `AWAITING_BATCHES`, `COLLECTING`; más `CANCELLED` (`cancel`) | Revisión técnica: las dos fases son dos ejecuciones. `AWAITING_BATCHES` dice en qué espera el enriquecimiento en lote. Las ejecuciones anteriores al 02-12-2026 pueden tener `AWAITING_COST_APPROVAL`, el nombre anterior de `NEEDS_APPROVAL` |
+| Mapas e indicadores (DF.13, DT.8.2) | Las pantallas muestran tres mapas e indicadores de validación; DT.8.2 pide seis vistas: `lgn_v_lead`, `lgn_v_lead_discarded`, `lgn_v_validation_queue`, `lgn_v_category_pending`, `lgn_v_run_summary`, `lgn_v_coverage` | Las seis vistas de DT.8.2 y ninguna más: los mapas y los indicadores los construye Intelek sobre `lgn_v_lead` (coordenadas, estado, subregión, cuadrante, estado en Salesforce y su mes). Quitadas el 02-12-2026 las que se habían añadido sin estar en la definición: `lgn_v_map_zones`, `lgn_v_map_zones_month`, `lgn_v_map_leads`, `lgn_v_kpi_validation`, `lgn_v_published_customer_conflict`, `lgn_v_salesforce_export` | Se seguía la revisión técnica y no la definición. Si Intelek no puede agrupar o pintar mapas, se vuelven a pedir |
 | Recogida de los lotes del modelo (DT.6, DT.9.4) | Webhook del proveedor o consulta cada `batch_poll_interval_min` (15 min) | A mano: `resume RUN` hasta que el lote termina. `batch_poll_interval_min` no se lee | Sin planificador hasta que Intelek pueda lanzar procesos |
 | Peticiones de ejecución desde Intelek (DT.9.1) | El motor consulta `biz_run_request` cada `run_request_poll_interval_s` | Tabla y parámetro creados; el motor no los lee: todo se lanza por línea de comandos | Pendiente de lo que Intelek pueda hacer (preguntas de `open_issues.md`) |
 | Retención (DT.9.8) | Borrar el HTML y las respuestas del modelo según `html_retention_days` y `llm_response_retention_days` (365) | No implementada: los parámetros existen, nada los lee | Nada que borrar antes de un año (primera captación: 23-11-2026). Además, borrar choca con la regla de solo insertar: hará falta una tarea de mantenimiento pedida al administrador |
@@ -114,15 +113,15 @@ Sin cambios sobre la definición.
 - "Lote de captación" es `capture_batch`; "lote" del proveedor es el envío en modo BATCH (`llm_batch`).
 - El Excel de inputs es la entrada versionada de cada carga (`seed_version`); después manda Intelek. Una
   semilla nunca pisa una clave editada; pisar exige `--overwrite` y queda en `ops.seed_load`.
-- Antigüedad del extracto de clientes: bloqueo por encima de 7 días (definición v3.3, DT.5) salvo aprobación
-  `STALE_CUSTOMER_EXTRACT`, que se da al lanzar la captación (`capture --approve-stale-extract`) porque el
-  identificador de la ejecución nace en ese momento. Un país sin extracto omite el cruce con aviso.
+- Extracto de clientes (definición v3.3, DT.5.1.3): sin extracto del país, o con más de 7 días, la captación
+  espera en `NEEDS_APPROVAL` hasta una aprobación `STALE_CUSTOMER_EXTRACT` (`approve-extract RUN` y
+  `resume RUN`, o `--approve-stale-extract` al lanzarla). Sin extracto, el cruce se omite con aviso.
 - Validación con alcance explícito: `approve-rest` muestra el recuento y exige `--yes`; un aprobado
   vuelve a To review con `reopen` mientras no se exporta (o su exportación se confirmó FAILED).
 - Un lead que pasa a revisión sin el modelo (sin web y sin candidatos de cliente) también se puntúa, para
   que aparezca en la cola de validación.
-- La captación estima el coste de Apify antes de llamar; por encima del umbral exige `--approve-cost` al
-  lanzarla (como el extracto antiguo, porque la ejecución nace en ese momento).
+- La captación estima el coste de Apify antes de llamar; por encima del umbral espera en `NEEDS_APPROVAL`
+  hasta `approve-cost RUN --amount USD` y `resume RUN` (o `--approve-cost` al lanzarla).
 - Un motivo de rechazo solo se acepta si aplica al perfil del lead (`applies_to_profiles`).
 - La estimación del coste del modelo es la misma en la captación y en el enriquecimiento (`cost.enrich_estimate`).
 - Una exportación se confirma una sola vez (UPLOADED o FAILED); cambiarla después podría duplicar leads en
@@ -131,7 +130,11 @@ Sin cambios sobre la definición.
   servicio público del registro UID para los suizos (no Zefix), con `vies_max_retries` y
   `vies_max_requests_per_second`. Los leads enriquecidos antes siguen con `NOT_CHECKED` hasta que se vuelvan
   a enriquecer.
-- Exportación con `export_id` y estado; Published solo tras UPLOADED.
+- Exportación con `export_id` y estado. Los leads pasan a Published al exportarse (DF.4, DT.8.5); una
+  exportación confirmada FAILED los saca de Published.
+- Recruce mensual (DF.6): los leads aprobados o publicados que resultan ser clientes pasan a Excluded by
+  engine y no se vuelven a exportar. Un «ya cliente» del fichero de estados de Salesforce no los saca de
+  Published (DT.8.4).
 - El destino COCKPIT y `lgn_v_cockpit_feed` no se construyen; el cockpit carga el fichero de Salesforce.
 - `max_leads` obligatorio en cualquier perfil distinto de Pool specialist.
 - Filtro: una empresa con una categoría CONDITIONAL (p. ej. `Generalunternehmer`) sin palabra de piscina en el
@@ -151,17 +154,8 @@ Sin cambios sobre la definición.
 | Tabla subregión → comercial | Fluidra | Columna Owner | Propietario por defecto por país |
 | Fichero de estados de Salesforce: cabeceras y valores exactos (`SF_STATUS_IN`, `SF_REASON_IN` [PROPUESTA]) y quién lo deja cada mes | Fluidra, quien lleve el Salesforce nuevo | Lectura correcta del fichero | Columnas y valores de la pestaña Salesforce status file del Excel v4 |
 | Valores de Salesforce: Lead Status, país, provincia, correo obligatorio | Fluidra | Formato final del fichero | `SF_LEAD_STATUS` NEW → New, `SF_COUNTRY` en inglés |
-| Extractos de clientes de BE y NL; de AT y CH, uno más reciente (los recibidos tienen más de 7 días) | Fluidra | Cruce en BE/NL; captar en AT y CH sin `--approve-stale-extract` | BE/NL: cruce omitido con aviso. AT, CH y DE: listados de TWP (`TWP_SHEET_*`) recibidos el 19-11 |
+| Extractos de clientes de BE y NL; de AT y CH, uno más reciente (los recibidos tienen más de 7 días) | Fluidra | Cruce en BE/NL; captar en AT y CH sin `--approve-stale-extract` | BE/NL: la captación necesita `approve-extract` y se hace sin cruce. AT, CH y DE: listados de TWP (`TWP_SHEET_*`) recibidos el 19-11 |
 | Build del actor de Apify y prueba de idioma | Prenomics | Fijar `apify_actor_build`, `apify_language` | `0.14.793` [PROPUESTA], la build contra la que se comprobaron los campos de entrada; idioma por subregión |
 | Identificadores de las sociedades de Fluidra | Fluidra | Señal FLUIDRA_ENTITY | `fluidra_entity_ids` vacío |
 | Capacidad de Intelek: escritura en ClickHouse, botón que lanza procesos, descarga de ficheros, mapas, usuario de conexión (a tratar con Intelek la semana del 23-11-2026) | Intelek | Pantallas | Línea de comandos |
 | Base legal del tratamiento | Asesor legal de Fluidra | Arranque en producción | — |
-
-## Diferencias con la definición, por decidir más adelante
-
-El código sigue aquí la revisión técnica y no la definición v3.3. No se cambia hasta que haga falta.
-
-- Aprobación de coste o de extracto antiguo: la definición deja la ejecución esperando en NEEDS_APPROVAL; la captación falla y se relanza con `--approve-cost` o `--approve-stale-extract`.
-- País sin extracto de clientes: la definición lo bloquea salvo aprobación; el código sigue sin cruce, con aviso.
-- Published: la definición lo da al exportar; el código, al confirmar la carga (`confirm-export --status UPLOADED`). Falta saber qué entiende TWP por Published.
-- Recruce mensual: la definición descualifica también los leads publicados que resultan ser clientes; el código solo los lista en `lgn_v_published_customer_conflict`.

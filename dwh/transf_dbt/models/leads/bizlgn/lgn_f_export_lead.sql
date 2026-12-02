@@ -1,5 +1,5 @@
 {{ config(materialized='view') }}
--- A lead in an export and its current state (GENERATED, UPLOADED, FAILED). Published = UPLOADED. Under the
+-- A lead in an export and its current state (GENERATED, UPLOADED, FAILED). Published = GENERATED or UPLOADED. Under the
 -- surviving business (state.exported): a lead exported before a merge stays exported, never twice.
 SELECT
     e.export_id                                 AS export_id,

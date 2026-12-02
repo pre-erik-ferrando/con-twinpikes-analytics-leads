@@ -33,6 +33,16 @@ Ajustes del filtro enviados el 24-11:
 - **Key accounts gestionados centralmente (01-12).** ¿Cuáles son? Necesitamos la lista para excluirlos; el modelo
   solo puede reconocer las grandes superficies.
 
+- **Cliente por nombre contenido (30-11).** Si el nombre de un cliente tiene al menos dos palabras distintivas,
+  todas están en el nombre del lead y coincide el código postal o la ciudad, lo tratamos como cliente sin
+  preguntar al modelo («Max und Michi - Poolbau» era el cliente 500113022). ¿Les vale?
+- **`badeteich` como palabra de piscina (25-11).** Se excluía a un constructor de Badeteiche en Rosenheim. ¿Lo
+  dejamos?
+- **Segunda comprobación también en los REVIEW (01-12).** Si la web tiene contenido, un NO los deja fuera antes
+  de llegar a Sales Ops; un SÍ los deja en REVIEW. ¿Les vale, o prefieren que todos los REVIEW lleguen a Sales Ops?
+- **Consejos en la web (25-11).** Una guía o consejos publicados no cuentan como servicio de piscina (el modelo
+  los tomaba por limpieza). ¿Les vale?
+
 ## Por enviar (opcional)
 
 - **Dirección de Max und Michi.** Cliente 500113022 de Alemania: el extracto dice Ulmenstraße 1, 83101

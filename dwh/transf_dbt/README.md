@@ -12,17 +12,18 @@ models/leads/
 ├── stglgn/   lgn_a_*  current configuration (argMax per key, active only)
 ├── crplgn/   lgn_d_*  place, business (master listing), alias, customer, extract, enrichment, Salesforce status
 └── bizlgn/   lgn_f_*  current decisions (filter, customer match, score, exclusion, export, validation)
-              lgn_v_*  what Intelek reads, style A names: lead, discarded, validation queue, pending
-                       categories, run summary, Salesforce export preview, KPIs, maps, conflicts, coverage
+              lgn_v_*  what Intelek reads (DT.8.2), style A names: lead, discarded, validation queue, pending
+                       categories, run summary, coverage
 ```
 
-| Intelek screen (DF.13) | View |
+| What Intelek shows | View |
 |---|---|
-| Capture: map 1 | `lgn_v_map_zones` |
-| Enrichment: leads and exclusions | `lgn_v_lead`, `lgn_v_lead_discarded`, `lgn_v_category_pending` |
-| Validation: indicators, map 2, table | `lgn_v_kpi_validation`, `lgn_v_map_leads`, `lgn_v_validation_queue` |
-| Export: table, map 3 | `lgn_v_salesforce_export`, `lgn_v_lead`, `lgn_v_map_zones`, `lgn_v_map_zones_month` (map 3 by Salesforce status month) |
-| Operation | `lgn_v_run_summary`, `lgn_v_published_customer_conflict`, `lgn_v_coverage` |
+| Every lead | `lgn_v_lead` |
+| Leads set aside, with stage, rule and reason | `lgn_v_lead_discarded` |
+| Validation queue | `lgn_v_validation_queue` |
+| Google categories to classify | `lgn_v_category_pending` |
+| Runs | `lgn_v_run_summary` |
+| Control set coverage | `lgn_v_coverage` |
 
 ## Commands
 

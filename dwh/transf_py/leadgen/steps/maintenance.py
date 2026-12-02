@@ -6,9 +6,9 @@
 - There is no rescoring run any more (SCORE_ONLY stays in the domain for old runs): the score is computed
   live in SQL (dbt view lgn_f2_score) with the current configuration, so a change of points or bands shows
   at once; an exported lead keeps the score frozen at its export (export_lead_out).
-- CUSTOMER_REMATCH (review DT.5): after loading a new extract, re-matches the leads in Found, To review
-  and Approved. Matching ones become Excluded by engine (customer). Published leads are not touched:
-  a match shows in lgn_v_published_customer_conflict.
+- CUSTOMER_REMATCH (DF.6, DT.5): after loading a new extract, re-matches every lead not excluded, published
+  ones included. Matching ones become Excluded by engine (customer) and are not exported again; a published
+  one leaves Published (lgn_v_lead.des_status). A Salesforce "already customer" keeps it Published (DT.8.4).
 """
 from __future__ import annotations
 
@@ -108,16 +108,16 @@ def run_rematch(store, country: str, by: str, profile: str = "POOL_SPECIALIST") 
     ctx.set_state("RUNNING")
     try:
         # Found, To review and Approved: every lead not excluded, in ANY profile (the customer match is per
-        # business, not per profile); published leads are matched too, but only registered (the conflict
-        # view shows them), never changed. `profile` only labels the run.
+        # business, not per profile); published leads too: a match disqualifies them (DF.6).
+        # `profile` only labels the run.
         included = {b for (b, _p), r in store.filter_decisions(country, None, any_profile=True).items()
                     if r["decision"] == "INCLUDE"}
         before = deciding_matches(store, country, included)
         res = _rematch(ctx, cfg, included, "REMATCH")
         published = published_ids(store, country)
         newly = [b for b, r in res.items() if r.outcome == "CUSTOMER" and not is_customer(before.get(b))]
-        summary = {"rematched": len(res), "new_customers": len([b for b in newly if b not in published]),
-                   "published_conflicts": len([b for b in newly if b in published])}
+        summary = {"rematched": len(res), "new_customers": len(newly),
+                   "published_disqualified": len([b for b in newly if b in published])}
     except Exception as e:                    # noqa: BLE001
         ctx.set_state("FAILED", f"{type(e).__name__}: {e}")
         raise
@@ -200,11 +200,8 @@ def reopen(store, capture_batch_id: str, business_id: int, by: str) -> None:
     automatic match decides again, and reopening a DUPLICATE one undoes the merge (UNALIAS)."""
     batch = store.select("capture_batch", {"capture_batch_id": capture_batch_id})[0]
     if business_id in published_ids(store, batch["country"]):
-        raise ValueError("a Published lead cannot go back to To review")
-    # the current status of each export the lead was in (insert-only: the GENERATED row stays after FAILED)
-    current = latest(store.select("export_lead_out", {"business_id": business_id}), ("export_id",))
-    if any(r["status"] == "GENERATED" for r in current.values()):
-        raise ValueError("the lead is in a generated export: confirm it FAILED first")
+        raise ValueError("a Published lead cannot go back to To review (if its upload failed, confirm the "
+                         "export FAILED first)")
     own = [r for r in store.select("biz_lead_validation", {"business_id": business_id, "profile": batch["profile"]})]
     own_last = max(own, key=lambda r: (r["inserted_at"], r["reviewed_by"])) if own else {}
     if (own_last.get("decision") == "EXCLUDED" and own_last.get("exclusion_reason") == "DUPLICATE"

@@ -15,14 +15,15 @@ upload files, everything is launched from here and the results are read in the l
     python leadgen.py import-list FILE.csv --country AT         # an own list of businesses [PROPUESTA]
     python leadgen.py enrich --capture-batch cb_… [--mode AUTO|BATCH|DIRECT] [--max-leads N] [--reread]
     python leadgen.py approve-cost RUN_ID --amount 25          # then: python leadgen.py resume RUN_ID
-    python leadgen.py resume RUN_ID                             # cost approved, or batches finished
+    python leadgen.py approve-extract RUN_ID                    # a capture without a recent customer extract
+    python leadgen.py resume RUN_ID                             # approvals given, or batches finished
     python leadgen.py cancel RUN_ID                             # a run left unfinished: frees its areas / batch
     python leadgen.py review --capture-batch cb_…               # leads To review
     python leadgen.py reject --capture-batch cb_… --business-id N --reason KA_CHAIN
     python leadgen.py reopen --capture-batch cb_… --business-id N    # back To review
     python leadgen.py approve-rest --capture-batch cb_… [--yes]
     python leadgen.py export --capture-batch cb_… --out exports/
-    python leadgen.py confirm-export exp_… --status UPLOADED
+    python leadgen.py confirm-export exp_… --status FAILED     # the upload failed: export again
     python leadgen.py load-sf-status lgn_sf_status_YYYYMM.csv  # Salesforce's monthly status file (DT.8.4)
     python leadgen.py apply-sf-status --country AT              # its "already customer" rows as match corrections
     python leadgen.py rematch --country AT                      # after a new customer extract
@@ -182,6 +183,19 @@ def cmd(ns) -> int:
             ctx, summary = run_import_list(st, cap, req)
         show({"run_id": ctx.run_id, **summary, "log": ctx.log})
         return 0
+    if c == "resume":
+        rows = st.select("pipeline_run", {"run_id": ns.run_id})
+        if not rows:
+            print(f"run {ns.run_id} not found", file=sys.stderr)
+            return 2
+        if rows[0]["run_type"] in ("CAPTURE", "IMPORT_LIST"):     # waiting in NEEDS_APPROVAL
+            from leadgen.apify import ApifyCapturer
+            from leadgen.steps.capture import resume_capture
+            cfg = _cfg(st, rows[0]["country"], rows[0]["profile"])
+            ctx, summary = resume_capture(st, ApifyCapturer(os.environ["APIFY_TOKEN"], cfg.param("apify_actor_build") or ""),
+                                          ns.run_id)
+            show({"run_id": ctx.run_id, **summary, "log": ctx.log})
+            return 0
     if c in ("enrich", "resume"):
         from leadgen.llm import make_provider
         from leadgen.steps.enrich import EnrichRequest, resume_enrich, run_enrich
@@ -210,6 +224,11 @@ def cmd(ns) -> int:
                                         "approved_amount_usd": ns.amount, "comment": ns.comment,
                                         "approved_by": user(ns)}])
         print(f"{ns.type} approved for {ns.run_id}; resume it with: python leadgen.py resume {ns.run_id}")
+        return 0
+    if c == "approve-extract":
+        st.insert("biz_run_approval", [{"run_id": ns.run_id, "approval_type": "STALE_CUSTOMER_EXTRACT",
+                                        "comment": ns.comment, "approved_by": user(ns)}])
+        print(f"STALE_CUSTOMER_EXTRACT approved for {ns.run_id}; resume it with: python leadgen.py resume {ns.run_id}")
         return 0
     if c == "cancel":
         from leadgen.steps.maintenance import cancel_run
@@ -330,6 +349,7 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("approve-cost"); s.add_argument("run_id")
     s.add_argument("--amount", type=float, required=True, metavar="USD", help="the most the run may spend")
     s.add_argument("--type", default="COST", choices=["COST"]); s.add_argument("--comment")
+    s = sub.add_parser("approve-extract"); s.add_argument("run_id"); s.add_argument("--comment")
     s = sub.add_parser("review"); s.add_argument("--capture-batch", required=True)
     s = sub.add_parser("approve-rest"); s.add_argument("--capture-batch", required=True)
     s.add_argument("--yes", action="store_true")

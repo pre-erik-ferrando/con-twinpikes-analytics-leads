@@ -3,10 +3,12 @@
 -- state and every filter as a literal column, because Intelek does not do joins. Style A names.
 --
 -- des_status, DF.4's six states, computed (never stored: insert-only model), review "Estado del lead":
---   Published           its export was confirmed UPLOADED
+--   Published           exported (export not FAILED, DF.4, DT.8.5), and no later customer match (DF.6: the monthly
+--                       update disqualifies an approved or published lead that turns out to be a customer)
 --   Rejected            Sales Ops' current decision is EXCLUDED
 --   Excluded by engine  filter EXCLUDE, customer match, NOT_VALID website, or a Salesforce/engine exclusion
--- A published lead stays Published whatever its state in Salesforce (des_sf_status, DT.8.4).
+-- A published lead stays Published whatever its state in Salesforce (des_sf_status, DT.8.4), also when
+-- the file says it is already a customer: only the rematch against the extract (origin AUTO) disqualifies.
 --   Approved            current decision ACCEPTED, not published
 --   To review           scored, decision PENDING or none
 --   Found               in a capture batch, nothing else yet
@@ -27,7 +29,7 @@ WITH leads AS (
 published AS (
     SELECT e.business_id AS business_id, min(e.status_at) AS published_at
     FROM {{ ref('lgn_f_export_lead') }} AS e
-    WHERE e.status = 'UPLOADED'
+    WHERE e.status IN ('GENERATED', 'UPLOADED')
     GROUP BY e.business_id
 ),
 engine_exclusion AS (
@@ -42,7 +44,8 @@ SELECT
     l.profile                                                         AS pk_profile,
     l.country                                                         AS des_country,
     concat(l.country, '-', toString(l.business_id))                   AS des_lead_code,
-    multiIf(isNotNull(pub.business_id), 'Published',
+    multiIf(isNotNull(pub.business_id)
+                AND NOT (coalesce(m.outcome, '') = 'CUSTOMER' AND coalesce(m.origin, '') = 'AUTO'), 'Published',
             v.decision = 'EXCLUDED', 'Rejected',
             r.decision = 'EXCLUDE' OR m.outcome = 'CUSTOMER' OR e.validation = 'NOT_VALID'
                 OR isNotNull(xe.business_id), 'Excluded by engine',

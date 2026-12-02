@@ -53,7 +53,8 @@ def _dbt(*args: str) -> subprocess.CompletedProcess:
 
 def test_full_flow_then_every_dbt_model_and_test(ch, tmp_path):
     ctx, cap = run_capture(ch, FakeCapturer(ITEMS),
-                           CaptureRequest("AT", "POOL_SPECIALIST", ["AT-501"], ["Poolbau"], "ops", 20))
+                           CaptureRequest("AT", "POOL_SPECIALIST", ["AT-501"], ["Poolbau"], "ops", 20,
+                                          approve_stale_extract=True))
     assert cap["found"] == 6                                     # as on the in-memory store
     _, enr = run_enrich(ch, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops", llm_mode="DIRECT"))
     assert enr["scored"] >= 1
@@ -67,8 +68,6 @@ def test_full_flow_then_every_dbt_model_and_test(ch, tmp_path):
 
     status = dict(ch.client.query("SELECT des_status, count() FROM fld_bizlgn.lgn_v_lead GROUP BY 1").result_rows)
     assert status.get("Published", 0) == xs["exported"]
-    sf = ch.client.query("SELECT count() FROM fld_bizlgn.lgn_v_salesforce_export").result_rows[0][0]
-    assert sf >= 0
 
     # The score (computed in SQL) equals the reference of the engine's former Python scoring
     assert _scores(ch, "AT") == _golden("AT")
@@ -479,3 +478,21 @@ def test_sql_follows_merges_as_the_engine(ch):
     sql_w = {int(x): v for x, v in q("SELECT business_id, validation FROM fld_crplgn.lgn_d_enrichment "
                                      "WHERE country = 'AT' AND profile = 'POOL_SPECIALIST'").result_rows}
     assert sql_w == {x: r["validation"] for x, r in current_web(ch, "AT", "POOL_SPECIALIST").items()}
+
+
+def test_a_published_lead_that_turns_out_a_customer_is_disqualified(ch):
+    """DF.6: the monthly rematch against the extract disqualifies a published lead that is now a customer;
+    a Salesforce "already customer" keeps it Published (DT.8.4). Last in the file: it changes a lead."""
+    lead = ch.client.query("SELECT pk_business_id FROM fld_bizlgn.lgn_v_lead WHERE des_status = 'Published' "
+                           "AND coalesce(des_customer_match, '') <> 'CUSTOMER' LIMIT 1").result_rows[0][0]
+
+    def status() -> str:
+        return ch.client.query("SELECT des_status FROM fld_bizlgn.lgn_v_lead WHERE pk_business_id = %(b)s",
+                               parameters={"b": lead}).result_rows[0][0]
+
+    row = {"run_id": "rematch", "business_id": lead, "country": "AT", "match_pass": "REMATCH",
+           "origin": "AUTO", "outcome": "CUSTOMER", "signal": "VAT"}
+    ch.insert("customer_match_out", [row])
+    assert status() == "Excluded by engine"
+    ch.insert("customer_match_out", [{**row, "run_id": "sf", "origin": "SALESFORCE", "signal": None}])
+    assert status() == "Published"

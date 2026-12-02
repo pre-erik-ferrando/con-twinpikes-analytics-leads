@@ -355,7 +355,7 @@ OUT_TABLES: dict[str, Table] = {t.name: t for t in [
                              C("total", "Nullable(Float64)"), C("rating", NLC, D.RATINGS),
                              C("breakdown", "Array(Float64)", default="[]"), C("buckets_json", "String", default="'{}'")],
          ("country", "business_id"),
-         "A lead in an export; Published once its export is UPLOADED. With its score frozen at the export (the "
+         "A lead in an export; Published from the export on, unless the export is FAILED. With its score frozen at the export (the "
          "live score, lgn_f2_score, follows the current configuration): total, Rating, breakdown in the "
          "cockpit's order and the bucket of each factor"),
 ]}

@@ -30,7 +30,7 @@ and its technical review in [`docs/spec/`](../../../docs/spec).
 
 | Type | Command | Writes |
 |---|---|---|
-| CAPTURE | `capture` (`--retry RUN` reuses a failed run's paid Apify calls) | gmaps_place, search_query_log, place_norm_out (with the filter's normalized texts), business_link_out, capture_batch(_lead), then reads the filter (lgn_f_rule_evaluation), customer_match_out (CAPTURE) |
+| CAPTURE | `capture` (`--retry RUN` reuses a failed run's paid Apify calls); in NEEDS_APPROVAL: `approve-cost` / `approve-extract`, then `resume` | gmaps_place, search_query_log, place_norm_out (with the filter's normalized texts), business_link_out, capture_batch(_lead), then reads the filter (lgn_f_rule_evaluation), customer_match_out (CAPTURE) |
 | IMPORT_LIST | `import-list` | as CAPTURE, source IMPORT |
 | ENRICH | `enrich`, `resume` | web_crawl/web_page, llm_request/response, llm_batch, web_validation_out, customer_match_out (ENRICH); the score is the dbt view lgn_f2_score |
 | EXPORT | `export`, `confirm-export` | export_lead_out (with the score frozen), export_log, the xlsx |
@@ -40,7 +40,7 @@ and its technical review in [`docs/spec/`](../../../docs/spec).
 Not runs (no pipeline_run row): `apply-sf-status` (customer_match_out SALESFORCE from the status file), `renormalize` (place_norm_out with the filter's texts again), `cancel` (a CANCELLED row for a run left unfinished).
 
 Every run writes one `ops.pipeline_run` row per state change: REQUESTED → SNAPSHOT_FROZEN →
-[AWAITING_COST_APPROVAL] → RUNNING → [AWAITING_BATCHES ⇄ COLLECTING] → CLOSED | FAILED | CANCELLED.
+[NEEDS_APPROVAL] → RUNNING → [AWAITING_BATCHES ⇄ COLLECTING] → CLOSED | FAILED | CANCELLED.
 An error or Ctrl-C ends a run FAILED, never RUNNING; `cancel RUN` ends one left unfinished.
 
 ## Invariants the tests hold
@@ -66,7 +66,8 @@ An error or Ctrl-C ends a run FAILED, never RUNNING; `cancel RUN` ends one left 
 - Every claim of the model is dropped unless it appears on the page it cites.
 - UNSURE counts as customer. Human/Salesforce corrections beat hard signals, which beat the model, which
   beats soft confirmation.
-- A lead is exported once; Published only after the export is confirmed UPLOADED.
+- A lead is exported once and is Published from the export on; an export confirmed FAILED takes its leads
+  out of Published so they can be exported again.
 
 ## Adding things
 

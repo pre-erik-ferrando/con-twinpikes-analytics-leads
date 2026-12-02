@@ -237,17 +237,25 @@ def load_import_list(store, path: Path, country: str, profile: str, loaded_by: s
     names as in the inputs Excel's Import list tab (company_name…) or loose ones; the whole row, list_source
     included, is kept as received in upload_row."""
     rows = read_table(path)
-    cols = {k.lower(): k for k in (rows[0] if rows else {})}
-    name_col = next((cols[c] for c in ("company_name", "name", "company", "firma", "empresa", "nombre") if c in cols), None)
-    if name_col is None:
-        raise ValueError(f"{path.name}: no name column (name, company, firma…)")
-    pick = lambda r, *keys: next((r.get(cols[k]) for k in keys if k in cols), None)   # noqa: E731
+    try:
+        out = import_rows(rows)
+    except ValueError as e:
+        raise ValueError(f"{path.name}: {e}") from None
     file_id = runs.new_id("imp")
     store.insert("upload_file", [{"file_id": file_id, "kind": "IMPORT_LIST", "country": country, "profile": profile,
                                   "file_name": path.name, "loaded_by": loaded_by}])
     store.insert("upload_row", [{"file_id": file_id, "source_row_id": str(i), "row_json": json.dumps(r, ensure_ascii=False)}
                                 for i, r in enumerate(rows)])
-    out = [{"name": r[name_col], "city": pick(r, "city", "ort", "stadt", "ciudad"),
-            "phone": pick(r, "phone", "telefon", "tel", "telefono"),
-            "website": pick(r, "website", "web", "url")} for r in rows if r.get(name_col)]
     return file_id, out
+
+
+def import_rows(rows: list[dict]) -> list[dict]:
+    """An import list's rows as the capture reads them: name, city, phone and website."""
+    cols = {k.lower(): k for k in (rows[0] if rows else {})}
+    name_col = next((cols[c] for c in ("company_name", "name", "company", "firma", "empresa", "nombre") if c in cols), None)
+    if name_col is None:
+        raise ValueError("no name column (name, company, firma…)")
+    pick = lambda r, *keys: next((r.get(cols[k]) for k in keys if k in cols), None)   # noqa: E731
+    return [{"name": r[name_col], "city": pick(r, "city", "ort", "stadt", "ciudad"),
+             "phone": pick(r, "phone", "telefon", "tel", "telefono"),
+             "website": pick(r, "website", "web", "url")} for r in rows if r.get(name_col)]

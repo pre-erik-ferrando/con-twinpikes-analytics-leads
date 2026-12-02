@@ -2,7 +2,7 @@
 computed here: the dbt view lgn_f2_score computes it in SQL from what this step writes.
 Old phase B of the v2.2 run, now launched by a person on an existing batch.
 
-States: REQUESTED -> SNAPSHOT_FROZEN -> [AWAITING_COST_APPROVAL] -> RUNNING -> [AWAITING_BATCHES ->
+States: REQUESTED -> SNAPSHOT_FROZEN -> [NEEDS_APPROVAL] -> RUNNING -> [AWAITING_BATCHES ->
 COLLECTING] -> CLOSED. Resumable at any point without repeating paid work: crawls and model answers
 are cached, and every model request is written (llm_request + llm_batch PREPARING) before it is sent.
 """
@@ -135,7 +135,7 @@ def run_enrich(store, provider: llm.Provider, crawler: Crawler | None, req: Enri
     store.insert("cost_ledger", [{"run_id": ctx.run_id, "provider": "LLM", "kind": "ESTIMATED", "amount_usd": est,
                                   "detail": f"{len(to_process)} requests, mode {mode}"}])
     if cost.needs_approval(est, float(cfg.param("cost_approval_threshold_usd")), None):
-        ctx.set_state("AWAITING_COST_APPROVAL", f"estimated {est:.2f} USD for {len(to_process)} leads; "
+        ctx.set_state("NEEDS_APPROVAL", f"estimated {est:.2f} USD for {len(to_process)} leads; "
                                                 f"approve COST for run {ctx.run_id} and resume it")
         return ctx, {"run_id": ctx.run_id, "state": ctx.state, "estimate_usd": est, "to_process": len(to_process)}
     ctx.set_state("RUNNING")
@@ -148,7 +148,7 @@ def resume_enrich(store, provider: llm.Provider, crawler: Crawler | None, run_id
     ctx.vat_checker, ctx.check_provider = vat_checker, check_provider
     cfg = ctx.config()
     req = EnrichRequest(**ctx.request)                          # type: ignore[attr-defined]
-    if ctx.state == "AWAITING_COST_APPROVAL":
+    if ctx.state in ("NEEDS_APPROVAL", "AWAITING_COST_APPROVAL"):
         approved = _approved_usd(store, run_id)
         if approved is None:
             return ctx, {"run_id": run_id, "state": ctx.state, "message": "no COST approval yet"}
@@ -277,7 +277,7 @@ def _process(ctx, cfg, provider, crawler, req, to_process, reused, approved_usd)
         threshold = float(p("cost_approval_threshold_usd"))
         approved = _approved_usd(store, ctx.run_id)
         if actual > threshold and cost.overrun(actual, approved, threshold, float(p("cost_overrun_ratio"))):
-            ctx.set_state("AWAITING_COST_APPROVAL", f"counted {actual:.2f} USD, above what was approved")
+            ctx.set_state("NEEDS_APPROVAL", f"counted {actual:.2f} USD, above what was approved")
             return ctx, {"run_id": ctx.run_id, "state": ctx.state, "estimate_usd": actual}
 
         store.insert("llm_request", [{"batch_id": None, "custom_id": r.custom_id, "run_id": ctx.run_id,

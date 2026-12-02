@@ -37,7 +37,7 @@ La que propone la revisión técnica ("Qué construiría ahora"):
 - Cargador del fichero de estados de Salesforce y su efecto (exclusiones permanentes, fallo del cruce).
 - Recruce mensual con extractos nuevos y vista de conflictos de leads ya publicados.
 - Listado propio (Import list) con la definición mínima de la revisión [PROPUESTA].
-- Vistas de consumo para las cinco pantallas y los tres mapas.
+- Las seis vistas de consulta de DT.8.2 (`lgn_v_*`); los mapas y los indicadores salen de `lgn_v_lead`.
 
 Queda fuera hasta tener datos de TWP o Fluidra: los otros cuatro perfiles (sin reglas ni bloque de
 prompt, la comprobación previa los bloquea), Bélgica y Países Bajos (sin piloto de Apify, extractos ni

@@ -2,9 +2,9 @@
 
 Estimated before launching: Apify (queries x cap x price with detail page), browser rendering, and the
 model (requests x estimated tokens x price of the mode, batch at half price). Above
-cost_approval_threshold_usd an ENRICH run waits in AWAITING_COST_APPROVAL until a person approves it
+cost_approval_threshold_usd a CAPTURE or ENRICH run waits in NEEDS_APPROVAL until a person approves it
 (biz_run_approval, approval_type COST). Before sending, the real token count is compared with what was
-approved: more than cost_overrun_ratio above it -> back to AWAITING_COST_APPROVAL.
+approved: more than cost_overrun_ratio above it -> back to NEEDS_APPROVAL.
 """
 from __future__ import annotations
 

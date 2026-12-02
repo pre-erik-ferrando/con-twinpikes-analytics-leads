@@ -85,19 +85,19 @@ Código: [steps/capture.py](../dwh/transf_py/leadgen/steps/capture.py).
 El resultado es un **lote de captación** (`cb_…`) con una estimación del coste del paso siguiente,
 calculada con la misma fórmula que usa el enriquecimiento (`cost.enrich_estimate`).
 
-Antes de capturar se comprueba la antigüedad del extracto de clientes: bloqueo por encima de 7 días
-(definición v3.3, DT.5). Para seguir sin cargar uno nuevo hay que lanzar la captación con
-`--approve-stale-extract`, que queda registrado como aprobación de quien la lanza.
-
-También se estima el coste de Apify antes de llamar (consultas × tope × precio por ficha). Si supera
-`cost_approval_threshold_usd`, la captación no empieza hasta lanzarla con `--approve-cost USD`.
+Antes de capturar se comprueba el extracto de clientes del país: sin extracto, o con más de 7 días, la
+captación necesita una aprobación (definición v3.3, DT.5.1.3). También se estima el coste de Apify antes de
+llamar (consultas × tope × precio por ficha); por encima de `cost_approval_threshold_usd` necesita una
+aprobación de al menos la estimación. Sin ellas, la ejecución espera en `NEEDS_APPROVAL` sin gastar nada
+(DT.9.2) hasta `approve-extract` o `approve-cost` y `resume`. Se pueden dar al lanzarla
+(`--approve-stale-extract`, `--approve-cost USD`) y quedan registradas como aprobación de quien la lanza.
 
 ### Paso 2: Enriquecimiento (`leadgen.py enrich --capture-batch cb_…`)
 
 Código: [steps/enrich.py](../dwh/transf_py/leadgen/steps/enrich.py). Es el paso que cuesta dinero.
 
 1. **Control de coste.** Si la estimación supera `cost_approval_threshold_usd` (10 USD en los seeds),
-   la ejecución se detiene en `AWAITING_COST_APPROVAL`. Solo sigue tras `approve-cost` y `resume`.
+   la ejecución se detiene en `NEEDS_APPROVAL`. Solo sigue tras `approve-cost` y `resume`.
 2. **Lectura de la web** ([crawl.py](../dwh/transf_py/leadgen/crawl.py)) con límites de páginas,
    bytes y tiempo, y respetando robots.txt. Playwright es opcional para webs que necesitan JavaScript.
    Una empresa sin web, con solo un perfil en redes sociales o con una web que bloquea la lectura pasa
@@ -153,7 +153,7 @@ queda; las ejecuciones posteriores las respetan. Un lead aprobado o rechazado pu
 si era un `DUPLICATE`, deshace la fusión. El rechazo por duplicado no pasa a la empresa que queda: solo la
 fusiona, y la absorbida desaparece de la cola.
 
-### Paso 4: Exportación (`leadgen.py export` y después `confirm-export`)
+### Paso 4: Exportación (`leadgen.py export`)
 
 Código: [steps/export.py](../dwh/transf_py/leadgen/steps/export.py) y
 [export.py](../dwh/transf_py/leadgen/export.py).
@@ -167,9 +167,9 @@ Código: [steps/export.py](../dwh/transf_py/leadgen/steps/export.py) y
 **El fichero.** Es un `.xlsx` con las columnas de Salesforce de `biz_cfg_export_column` y el
 propietario según la subregión. Sin propietario, la exportación se bloquea.
 
-**Estado.** La exportación empieza como `GENERATED`. Una persona la sube y ejecuta
-`confirm-export … --status UPLOADED`; solo entonces sus leads quedan **Publicados**. Si la subida
-falla, `FAILED` permite volver a generar el fichero. La confirmación es definitiva: no se puede cambiar
+**Estado.** Al exportarse, la exportación queda `GENERATED` y sus leads pasan a **Published** (DF.4,
+DT.8.5). Si la subida falla, `confirm-export … --status FAILED` los saca de Published y permite volver a
+generar el fichero; `UPLOADED` solo deja constancia. La confirmación es definitiva: no se puede cambiar
 después.
 
 ### Paso 5: Retroalimentación
@@ -288,7 +288,7 @@ ejemplo, bloquea un perfil cuyas reglas TWP aún no ha enviado.
 Cada ejecución escribe una fila en `ops.pipeline_run` cada vez que cambia de estado:
 
 ```
-REQUESTED → SNAPSHOT_FROZEN → [AWAITING_COST_APPROVAL] → RUNNING → [AWAITING_BATCHES ⇄ COLLECTING] → CLOSED
+REQUESTED → SNAPSHOT_FROZEN → [NEEDS_APPROVAL] → RUNNING → [AWAITING_BATCHES ⇄ COLLECTING] → CLOSED
                                                                                               ↘ FAILED | CANCELLED
 ```
 

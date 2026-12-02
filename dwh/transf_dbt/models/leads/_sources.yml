@@ -371,7 +371,7 @@ sources:
           - name: final_domain
           - name: inserted_at
       - name: export_lead_out
-        description: "A lead in an export; Published once its export is UPLOADED. With its score frozen at the export (the live score, lgn_f2_score, follows the current configuration): total, Rating, breakdown in the cockpit's order and the bucket of each factor"
+        description: "A lead in an export; Published from the export on, unless the export is FAILED. With its score frozen at the export (the live score, lgn_f2_score, follows the current configuration): total, Rating, breakdown in the cockpit's order and the bucket of each factor"
         columns:
           - name: export_id
           - name: business_id

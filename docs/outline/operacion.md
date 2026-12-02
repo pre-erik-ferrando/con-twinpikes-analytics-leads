@@ -8,18 +8,19 @@ lista). Necesita la VPN y el `.env`.
 1. **Captación**, con las zonas y el perfil del One2One:
    `capture --country AT --areas AT-501,AT-502 --terms Poolbau,Poolshop [--max-places 50] [--subdivide]`.
    Cada zona se envía a Apify como su contorno oficial (cargado con `load-geo`); una zona sin contorno
-   hace fallar la captación antes de gastar. Devuelve la tanda (`cb_…`), encontrados, excluidos y la estimación del enriquecimiento. Si falla por
-   la antigüedad del extracto de clientes, cargar uno nuevo o repetir la captación con
-   `--approve-stale-extract` (queda registrado como aprobación `STALE_CUSTOMER_EXTRACT` de quien la lanza).
-   Antes de llamar a Apify se estima su coste (consultas × tope × precio por ficha). Si supera
-   `cost_approval_threshold_usd`, la captación no empieza: hay que repetirla con `--approve-cost USD`
-   (al menos la estimación) o con menos zonas, términos o `--max-places`. Las dos aprobaciones valen igual en `import-list`.
+   hace fallar la captación antes de gastar. Devuelve la tanda (`cb_…`), encontrados, excluidos y la estimación del enriquecimiento.
+   Si el país no tiene extracto de clientes o tiene más de 7 días, o si la estimación de Apify (consultas ×
+   tope × precio por ficha) supera `cost_approval_threshold_usd`, la captación queda en `NEEDS_APPROVAL`
+   sin gastar nada: `approve-extract RUN` o `approve-cost RUN --amount USD` (al menos la estimación), y
+   después `resume RUN`. También se puede aprobar al lanzarla, con `--approve-stale-extract` o
+   `--approve-cost USD`. Mientras espera, sus zonas quedan ocupadas: si no se va a aprobar, `cancel RUN`.
+   Igual en `import-list`.
    Si la captación falla a medias (Apify caído, Ctrl-C), `capture --retry RUN` la repite con la misma
    petición y solo paga las búsquedas que no terminaron: las demás se leen de `gmaps_place`.
 2. **Categorías nuevas**: revisar `lgn_v_category_pending` y clasificarlas en `biz_cfg_category_rule`;
    cuentan desde la siguiente ejecución (o `reprocess`, gratis).
 3. **Enriquecimiento**: `enrich --capture-batch cb_… [--mode AUTO|BATCH|DIRECT] [--max-leads N]`.
-   - Por encima de 10 USD queda en `AWAITING_COST_APPROVAL`: `approve-cost RUN --amount 25` y `resume RUN`.
+   - Por encima de 10 USD queda en `NEEDS_APPROVAL`: `approve-cost RUN --amount 25` y `resume RUN`.
      El importe es obligatorio: es lo máximo que la ejecución puede gastar.
    - En modo BATCH queda en `AWAITING_BATCHES`: `resume RUN` hasta que el proveedor termine (minutos u
      horas, hasta 24). Si el envío o la lectura de los lotes se corta, la ejecución sigue en
@@ -32,8 +33,9 @@ lista). Necesita la VPN y el `.env`.
 4. **Validación** en Intelek (`lgn_v_validation_queue`) o por línea de comandos: `review`, `reject
    --business-id N --reason KA_CHAIN`, y `approve-rest --capture-batch cb_… --yes` para aprobar el resto.
 5. **Exportación**: `export --capture-batch cb_… --out exports/` genera
-   `<país>_salesforce_upload_<fecha>.xlsx`. Tras subirlo al cockpit (o a Salesforce, cuando lo sustituya):
-   `confirm-export exp_… --status UPLOADED`; si la carga falla, `--status FAILED` y se puede regenerar.
+   `<país>_salesforce_upload_<fecha>.xlsx` y sus leads pasan a Published. Se carga en el cockpit (o en
+   Salesforce, cuando lo sustituya). Si la carga falla: `confirm-export exp_… --status FAILED`; los leads
+   dejan de estar Published y se pueden volver a exportar. `--status UPLOADED` solo deja constancia.
    Una exportación se confirma una sola vez: después no se puede cambiar de UPLOADED a FAILED ni al revés.
 
 ## Cada mes: estado en Salesforce
@@ -50,8 +52,8 @@ coinciden con la del lead.
 ## Cada mes y antes de abrir una zona nueva
 
 `load-customers EXTRACTO --country AT --source-system TWP_SHEET_AT --extract-date AAAA-MM-DD` y después
-`rematch --country AT`: los leads encontrados, por revisar o aprobados que ya son clientes pasan a
-Excluded by engine; los publicados aparecen en `lgn_v_published_customer_conflict`. Revisa los leads de
+`rematch --country AT`: los leads que ya son clientes pasan a Excluded by engine y no se vuelven a exportar; también los publicados, que dejan de estar Published. Un «ya cliente» que llega en el fichero de
+estados de Salesforce no los saca de Published. Revisa los leads de
 todos los perfiles a la vez, porque el cruce con clientes es por empresa, no por perfil.
 
 ## Cuando cambia la configuración

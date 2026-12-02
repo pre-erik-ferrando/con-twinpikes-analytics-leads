@@ -1,12 +1,13 @@
 """The Salesforce export (DT.8.5, review DT.8): one export, before the call, of the ACCEPTED leads.
 
 The columns are configuration (biz_cfg_export_column, target SALESFORCE): FIELD reads a field of the
-lead (lgn_v_salesforce_export), CONSTANT writes a text, VALUE_MAP translates a field with
+lead (steps/export.lead_fields), CONSTANT writes a text, VALUE_MAP translates a field with
 biz_cfg_value_map. A default fills a NULL; padding a value a target system requires (e.g. a mandatory
 email) goes here, never in the data.
 
 A lead is exported once. Each export has an export_id and a state GENERATED -> UPLOADED | FAILED; a lead
-becomes Published only when its export is confirmed UPLOADED, and a FAILED export can be regenerated.
+becomes Published when it is exported (DF.4, DT.8.5), and stops being so only if its export is confirmed
+FAILED, which lets it be exported again.
 Output: one xlsx per country, one sheet, <country>_salesforce_upload_<date>.xlsx.
 """
 from __future__ import annotations
@@ -42,7 +43,7 @@ def _format(value, fmt: str):
 
 
 def build_rows(leads: list[dict], columns: list[dict], value_maps: dict[str, dict[str, str]]) -> tuple[list[str], list[list]]:
-    """leads: dicts with the fields of lgn_v_salesforce_export (plus owner_* and category_of_interest
+    """leads: dicts from steps/export.lead_fields (owner_* and category_of_interest
     resolved by the caller). Returns (header, rows). Raises ExportError on a column pointing to a field
     the leads do not have (blocks the export, not the run: DT.2.4)."""
     if not columns:

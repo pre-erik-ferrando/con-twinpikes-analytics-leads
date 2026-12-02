@@ -20,7 +20,7 @@ from ..geo import outline_geojson
 from ..identity import Business, Listing, assign, resolve_alias
 from ..normalize import (name_keys, normalize_category, normalize_phone, normalize_postal_code, normalize_text,
                          registrable_domain)
-from ..state import (RunContext, business_views, customer_index, extract_age_days, links, aliases,
+from ..state import (resume_context, RunContext, business_views, customer_index, extract_age_days, links, aliases,
                      sync_human_decisions)
 from ..store import ENGINE_VIEWS
 from .common import area_index, facts_from_google, run_filter, run_match
@@ -92,21 +92,74 @@ def start(store, run_type: str, req: CaptureRequest) -> tuple[RunContext, object
     age = extract_age_days(extracts, req.country, store.now())
     max_age = cfg.param("customer_extract_max_age_days")
     warn_age = cfg.param("customer_extract_warn_age_days")       # optional; not in the definition
-    if age is None:
-        ctx.log.append(f"warning: no customer extract for {req.country}: customer match skipped")
-    elif age > max_age:
-        # The run id is created here, so the approval can only come with the request itself.
-        if not req.approve_stale_extract:
-            _fail(ctx, f"customer extract of {req.country} is {age:.0f} days old (> {max_age}); load a new one "
-                       f"or run again with --approve-stale-extract")
-        store.insert("biz_run_approval", [{"run_id": ctx.run_id, "approval_type": "STALE_CUSTOMER_EXTRACT",
-                                           "approved_by": req.requested_by,
-                                           "comment": f"customer extract {age:.0f} days old"}])
-        ctx.log.append(f"warning: customer extract of {req.country} is {age:.0f} days old; approved by "
-                       f"{req.requested_by}")
+    # No extract at all needs the approval too (DT.5.1.3: a run needs a recent one). Without it the run
+    # waits in NEEDS_APPROVAL (DT.9.2); --approve-stale-extract gives it with the request.
+    ctx.needs_approval = []                                              # type: ignore[attr-defined]
+    problem = _extract_problem(age, max_age, req.country)
+    if problem:
+        if req.approve_stale_extract:
+            store.insert("biz_run_approval", [{"run_id": ctx.run_id, "approval_type": "STALE_CUSTOMER_EXTRACT",
+                                               "approved_by": req.requested_by, "comment": problem}])
+            ctx.log.append(f"warning: {problem}; approved by {req.requested_by}"
+                           + (": customer match skipped" if age is None else ""))
+        else:
+            ctx.needs_approval.append(f"{problem}: approve-extract {ctx.run_id}")
     elif warn_age is not None and age > warn_age:
         ctx.log.append(f"warning: customer extract of {req.country} is {age:.0f} days old")
     return ctx, cfg
+
+
+def _extract_problem(age: float | None, max_age: float, country: str) -> str | None:
+    if age is None:
+        return f"no customer extract for {country}"
+    return f"customer extract of {country} is {age:.0f} days old (> {max_age})" if age > max_age else None
+
+
+def _hold(ctx: RunContext) -> dict:
+    """NEEDS_APPROVAL (DT.9.2): nothing is spent until every approval is in biz_run_approval; then `resume`."""
+    msg = "; ".join(ctx.needs_approval) + f"; then resume {ctx.run_id}"     # type: ignore[attr-defined]
+    ctx.set_state("NEEDS_APPROVAL", msg)
+    return {"run_id": ctx.run_id, "state": ctx.state, "needs_approval": msg}
+
+
+def missing_approvals(ctx: RunContext, cfg) -> list[str]:
+    """What a waiting capture still needs: the extract approval if the extract is still missing or old, and
+    a COST approval of at least the Apify estimate if it is above the threshold."""
+    store = ctx.store
+    approvals = store.select("biz_run_approval", {"run_id": ctx.run_id})
+    out = []
+    _, extracts = customer_index(store, ctx.country)
+    problem = _extract_problem(extract_age_days(extracts, ctx.country, store.now()),
+                               cfg.param("customer_extract_max_age_days"), ctx.country)
+    if problem and not any(a["approval_type"] == "STALE_CUSTOMER_EXTRACT" for a in approvals):
+        out.append(f"{problem}: approve-extract {ctx.run_id}")
+    est = sum(float(r["amount_usd"]) for r in store.select("cost_ledger", {"run_id": ctx.run_id})
+              if r["provider"] == "APIFY" and r["kind"] == "ESTIMATED")
+    approved = max((float(a["approved_amount_usd"]) for a in approvals
+                    if a["approval_type"] == "COST" and a.get("approved_amount_usd") is not None), default=None)
+    if cost.needs_approval(est, float(cfg.param("cost_approval_threshold_usd")), approved):
+        out.append(f"Apify estimate {est:.2f} USD is above the approval threshold: "
+                   f"approve-cost {ctx.run_id} --amount {est:.2f}")
+    return out
+
+
+def resume_capture(store, capturer: apify.Capturer, run_id: str) -> tuple[RunContext, dict]:
+    """A capture or import list waiting in NEEDS_APPROVAL goes on once its approvals are in."""
+    ctx = resume_context(store, run_id)
+    if ctx.state not in ("NEEDS_APPROVAL", "AWAITING_COST_APPROVAL"):
+        return ctx, {"run_id": run_id, "state": ctx.state, "message": "nothing to resume"}
+    cfg = ctx.config()
+    missing = missing_approvals(ctx, cfg)
+    if missing:
+        return ctx, {"run_id": run_id, "state": ctx.state, "message": "; ".join(missing)}
+    req = CaptureRequest(**ctx.request)                                  # type: ignore[attr-defined]
+    if ctx.run_type == "IMPORT_LIST":
+        req.import_rows = import_list_rows(store, req.import_file_id)
+        return _import(ctx, cfg, req, capturer)
+    max_places = int(req.max_places_per_search or cfg.param("default_max_places_per_search", 50))
+    outlines = area_outlines(store, cfg, ctx.country, req.area_ids, req.subdivide)
+    return _search(ctx, cfg, req, capturer, reusable_calls(store, req.retry_of), _queries(cfg, req), outlines,
+                   max_places)
 
 
 def _queries(cfg, req: CaptureRequest) -> list[tuple[str, dict, str]]:
@@ -270,15 +323,15 @@ def evaluate_capture(ctx: RunContext, cfg, business_ids: set[int], source: str, 
 
 def check_capture_cost(ctx: RunContext, cfg, req: CaptureRequest, n_queries: int, max_places: int) -> float:
     """Apify estimate before any call (DT.9.5): every query returns its cap. Above
-    cost_approval_threshold_usd the run needs an approval of at least the estimate, given with the request
-    (the run id is created here, so it cannot be approved afterwards). Subdividing adds queries on top:
+    cost_approval_threshold_usd the run needs an approval of at least the estimate: given with the request
+    (--approve-cost), or afterwards while it waits in NEEDS_APPROVAL. Subdividing adds queries on top:
     those stay under the run's spending cap (apify_max_total_charge_usd)."""
     est = cost.capture_cost(n_queries, max_places, cost.Prices.from_config(cfg))
     ctx.store.insert("cost_ledger", [{"run_id": ctx.run_id, "provider": "APIFY", "kind": "ESTIMATED", "amount_usd": est,
                                       "detail": f"{n_queries} queries x {max_places} places"}])
     if cost.needs_approval(est, float(cfg.param("cost_approval_threshold_usd")), req.approve_cost_usd):
-        _fail(ctx, f"Apify estimate {est:.2f} USD for {n_queries} queries is above the approval threshold; "
-                   f"run again with --approve-cost {est:.2f} (or fewer areas, terms or --max-places)")
+        ctx.needs_approval.append(f"Apify estimate {est:.2f} USD for {n_queries} queries is above the approval "
+                                  f"threshold: approve-cost {ctx.run_id} --amount {est:.2f}")
     if req.approve_cost_usd is not None:
         ctx.store.insert("biz_run_approval", [{"run_id": ctx.run_id, "approval_type": "COST",
                                                "approved_amount_usd": req.approve_cost_usd,
@@ -316,6 +369,14 @@ def run_capture(store, capturer: apify.Capturer, req: CaptureRequest) -> tuple[R
                    f"(the search is sent as the area's outline)")
     new_calls = [q for q in queries if (q[0], q[1]["area_id"], q[2], 1) not in reuse]   # a retry pays the rest only
     check_capture_cost(ctx, cfg, req, len(new_calls), max_places)
+    if ctx.needs_approval:                                               # type: ignore[attr-defined]
+        return ctx, _hold(ctx)
+    return _search(ctx, cfg, req, capturer, reuse, queries, outlines, max_places)
+
+
+def _search(ctx: RunContext, cfg, req: CaptureRequest, capturer: apify.Capturer, reuse: dict, queries: list,
+            outlines: dict, max_places: int) -> tuple[RunContext, dict]:
+    store = ctx.store
     ctx.set_state("RUNNING")
     try:
         cap_usd = float(cfg.param("apify_max_total_charge_usd"))
@@ -426,6 +487,20 @@ def pick_import_match(row: dict, items: list[dict], min_similarity: float, count
 def run_import_list(store, capturer: apify.Capturer, req: CaptureRequest) -> tuple[RunContext, dict]:
     ctx, cfg = start(store, "IMPORT_LIST", req)
     check_capture_cost(ctx, cfg, req, len(req.import_rows), 3)        # one query per row, 3 results each
+    if ctx.needs_approval:                                               # type: ignore[attr-defined]
+        return ctx, _hold(ctx)
+    return _import(ctx, cfg, req, capturer)
+
+
+def import_list_rows(store, file_id: str | None) -> list[dict]:
+    """The rows of a loaded import list, as load_import_list returned them (to resume a waiting run)."""
+    from ..loaders import import_rows
+    raw = sorted(store.select("upload_row", {"file_id": file_id}), key=lambda r: int(r["source_row_id"]))
+    return import_rows([json.loads(r["row_json"]) for r in raw])
+
+
+def _import(ctx: RunContext, cfg, req: CaptureRequest, capturer: apify.Capturer) -> tuple[RunContext, dict]:
+    store = ctx.store
     ctx.set_state("RUNNING")
     try:
         min_sim = float(cfg.param("import_match_min_similarity", 85))

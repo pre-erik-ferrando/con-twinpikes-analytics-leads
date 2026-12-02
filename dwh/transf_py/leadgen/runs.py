@@ -9,13 +9,15 @@ from dataclasses import dataclass
 
 from .domain import TERMINAL_RUN_STATES
 
-# Allowed transitions. AWAITING_COST_APPROVAL is a condition of ENRICH (review DT.9); AWAITING_BATCHES
+# Allowed transitions. NEEDS_APPROVAL (DT.9.2): a capture whose cost or customer extract needs an approval,
+# an enrichment whose cost does (AWAITING_COST_APPROVAL, its former name, in older runs); AWAITING_BATCHES
 # only in BATCH mode.
 TRANSITIONS = {
     "REQUESTED": {"SNAPSHOT_FROZEN", "FAILED", "CANCELLED"},
-    "SNAPSHOT_FROZEN": {"RUNNING", "AWAITING_COST_APPROVAL", "FAILED", "CANCELLED"},
+    "SNAPSHOT_FROZEN": {"RUNNING", "NEEDS_APPROVAL", "FAILED", "CANCELLED"},
+    "NEEDS_APPROVAL": {"RUNNING", "FAILED", "CANCELLED"},
     "AWAITING_COST_APPROVAL": {"RUNNING", "FAILED", "CANCELLED"},
-    "RUNNING": {"AWAITING_BATCHES", "AWAITING_COST_APPROVAL", "COLLECTING", "CLOSED", "FAILED", "CANCELLED"},
+    "RUNNING": {"AWAITING_BATCHES", "NEEDS_APPROVAL", "COLLECTING", "CLOSED", "FAILED", "CANCELLED"},
     "AWAITING_BATCHES": {"COLLECTING", "FAILED", "CANCELLED"},
     "COLLECTING": {"AWAITING_BATCHES", "CLOSED", "FAILED", "CANCELLED"},
     "CLOSED": set(), "FAILED": set(), "CANCELLED": set(),

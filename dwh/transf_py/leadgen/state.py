@@ -205,7 +205,7 @@ def exported(store, country: str) -> dict[tuple, dict]:
 
 
 def published_ids(store, country: str) -> set[int]:
-    return {k[0] for k, v in exported(store, country).items() if v["status"] == "UPLOADED"}
+    return {k[0] for k, v in exported(store, country).items() if v["status"] in ("GENERATED", "UPLOADED")}
 
 
 def suppressed(store) -> dict[str, set]:
