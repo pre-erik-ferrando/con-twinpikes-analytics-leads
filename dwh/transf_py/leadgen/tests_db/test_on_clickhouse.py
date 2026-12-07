@@ -90,6 +90,9 @@ def test_full_flow_then_every_dbt_model_and_test(ch, tmp_path):
 
     status = dict(ch.client.query("SELECT des_status, count() FROM fld_bizlgn.lgn_v_lead GROUP BY 1").result_rows)
     assert status.get("Published", 0) == xs["exported"]
+    pages = [p for (p,) in ch.client.query("SELECT des_competitor_brand_pages FROM fld_bizlgn.lgn_v_lead "
+                                            "WHERE des_competitor_brands != ''").result_rows]
+    assert pages and all(p.startswith("SPECK: http") for p in pages)      # each brand with its page (DT.8.2)
 
     # The score (computed in SQL) equals the reference of the engine's former Python scoring
     assert _scores(ch, "AT") == _golden("AT")

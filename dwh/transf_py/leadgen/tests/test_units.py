@@ -313,6 +313,7 @@ class TestResponse:
                          [{"brand": "SPECK"}], [{"brand": "ZODIAC"}], [], False)
         assert a.vat_id == "ATU12345678" and a.email == "office@x.at" and a.phone_e164 == "+43662123456"
         assert a.detected_brands == ["SPECK"] and a.has_ecommerce is True and a.n_unsupported_claims == 0
+        assert a.sources["brand:SPECK"] == "https://x.at/shop"          # the brand's page (DT.8.2)
 
     def test_unsupported_claims_are_dropped(self):
         a = check_answer(answer(legal_name="Invented AG", contact_source="P9", detected_brands=[

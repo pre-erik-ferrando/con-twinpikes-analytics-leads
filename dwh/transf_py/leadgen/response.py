@@ -181,6 +181,7 @@ def check_answer(raw: dict, pages: dict[str, tuple[str, str]], country: str, com
             if b and text is not None and any(normalized_contains(text, n) for n in names):
                 if b["brand"] not in kept:
                     kept.append(b["brand"])
+                    sources[f"brand:{b['brand']}"] = pages[it["source_page"].strip()][0]   # its page (DT.8.2)
             else:
                 unsupported += 1
         return kept

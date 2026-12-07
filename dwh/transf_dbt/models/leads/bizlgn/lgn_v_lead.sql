@@ -20,8 +20,7 @@ WITH leads AS (
         cbl.profile                                       AS profile,
         any(cbl.country)                                  AS country,
         min(cbl.inserted_at)                              AS first_found_at,
-        argMax(cbl.capture_batch_id, cbl.inserted_at)     AS capture_batch_id,
-        count()                                           AS n_captures
+        argMax(cbl.capture_batch_id, cbl.inserted_at)     AS capture_batch_id
     FROM {{ source('ops', 'capture_batch_lead') }} AS cbl
     LEFT JOIN {{ ref('lgn_d_business_alias') }} AS al ON al.old_id = cbl.business_id
     GROUP BY coalesce(al.surviving_id, cbl.business_id), cbl.profile
@@ -43,7 +42,6 @@ SELECT
     l.business_id                                                     AS pk_business_id,
     l.profile                                                         AS pk_profile,
     l.country                                                         AS des_country,
-    concat(l.country, '-', toString(l.business_id))                   AS des_lead_code,
     multiIf(isNotNull(pub.business_id)
                 AND NOT (coalesce(m.outcome, '') = 'CUSTOMER' AND coalesce(m.origin, '') = 'AUTO'), 'Published',
             v.decision = 'EXCLUDED', 'Rejected',
@@ -85,9 +83,14 @@ SELECT
     e.has_ecommerce                                                   AS val_has_ecommerce,
     arrayStringConcat(e.detected_brands, ', ')                        AS des_competitor_brands,
     arrayStringConcat(e.fluidra_brands, ', ')                         AS des_fluidra_brands,
+    -- each brand with the page it was found on (DT.8.2): "Brand: URL, …"; the URL is missing for analyses
+    -- made before 2026-12-07
+    arrayStringConcat(arrayMap(x -> concat(x, ': ', JSONExtractString(e.sources_json, concat('brand:', x))),
+                               e.detected_brands), ', ')                AS des_competitor_brand_pages,
+    arrayStringConcat(arrayMap(x -> concat(x, ': ', JSONExtractString(e.sources_json, concat('brand:', x))),
+                               e.fluidra_brands), ', ')                 AS des_fluidra_brand_pages,
     e.is_indirect_customer                                            AS val_is_indirect_customer,
     e.crawl_status                                                    AS des_crawl_status,
-    e.n_unsupported_claims                                            AS val_unsupported_claims,
     b.rating                                                          AS val_google_rating,
     b.reviews_count                                                   AS val_reviews,
     -- score
@@ -107,25 +110,16 @@ SELECT
     r.is_closed_temporarily                                           AS val_is_closed_temporarily,
     m.outcome                                                         AS des_customer_match,
     m.reason_text                                                     AS des_customer_match_reason,
-    m.candidates_json                                                 AS des_customer_candidates,
     xe.origin                                                         AS des_exclusion_origin,
     xe.reason                                                         AS des_exclusion_reason,
-    b.is_merge_suspect                                                AS val_is_merge_suspect,
     -- human validation, export and call
     v.decision                                                        AS des_decision,
-    v.exclusion_reason                                                AS des_rejection_reason,
-    v.reviewed_by                                                     AS des_reviewed_by,
-    v.reviewed_at                                                     AS dt_reviewed_at,
-    pub.published_at                                                  AS dt_published_at,
     sf.status                                                         AS des_sf_status,
-    sf.discard_reason                                                 AS des_sf_discard_reason,
     sf.status_month                                                   AS des_sf_status_month,
     -- appearances
     l.capture_batch_id                                                AS des_capture_batch_id,
-    l.n_captures                                                      AS val_captures,
     l.first_found_at                                                  AS dt_first_found_at,
-    b.last_seen_at                                                    AS dt_last_seen_at,
-    s.score_source                                                    AS des_score_source
+    b.last_seen_at                                                    AS dt_last_seen_at
 FROM leads AS l
 LEFT JOIN {{ ref('lgn_d_business') }} AS b ON b.business_id = l.business_id
 LEFT JOIN {{ ref('lgn_d_enrichment') }} AS e ON e.business_id = l.business_id AND e.profile = l.profile

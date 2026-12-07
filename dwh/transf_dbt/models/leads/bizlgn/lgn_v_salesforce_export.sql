@@ -34,7 +34,7 @@ SELECT
     l.pk_business_id                                                         AS business_id,
     l.pk_profile                                                             AS profile,
     l.des_capture_batch_id                                                   AS capture_batch_id,
-    l.des_lead_code                                                          AS lead_code,
+    concat(l.des_country, '-', toString(l.pk_business_id))                   AS lead_code,
     l.des_contact_name                                                       AS contact_name,
     coalesce(l.des_contact_name, l.des_name)                                 AS last_name,
     coalesce(l.des_legal_name, l.des_name)                                   AS company,
