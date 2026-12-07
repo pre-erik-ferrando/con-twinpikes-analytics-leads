@@ -93,12 +93,12 @@ SELECT
     -- score
     s.total                                                           AS val_score,
     s.rating                                                          AS des_rating,
-    s.breakdown[1]                                                    AS val_points_company_type,
-    s.breakdown[2]                                                    AS val_points_brands,
-    s.breakdown[3]                                                    AS val_points_zone,
-    s.breakdown[4]                                                    AS val_points_digital,
-    s.breakdown[5]                                                    AS val_points_contact,
-    s.breakdown[6]                                                    AS val_points_reviews,
+    if(isNotNull(s.total), s.breakdown[1], NULL)                    AS val_points_company_type,
+    if(isNotNull(s.total), s.breakdown[2], NULL)                    AS val_points_brands,
+    if(isNotNull(s.total), s.breakdown[3], NULL)                    AS val_points_zone,
+    if(isNotNull(s.total), s.breakdown[4], NULL)                    AS val_points_digital,
+    if(isNotNull(s.total), s.breakdown[5], NULL)                    AS val_points_contact,
+    if(isNotNull(s.total), s.breakdown[6], NULL)                    AS val_points_reviews,
     -- every gate, literal
     r.decision                                                        AS des_filter_decision,
     r.stage                                                           AS des_filter_stage,

@@ -38,6 +38,7 @@ La que propone la revisión técnica ("Qué construiría ahora"):
 - Recruce mensual con extractos nuevos y vista de conflictos de leads ya publicados.
 - Listado propio (Import list) con la definición mínima de la revisión [PROPUESTA].
 - Las seis vistas de consulta de DT.8.2 (`lgn_v_*`); los mapas y los indicadores salen de `lgn_v_lead`.
+- La vista de exportación de DT.1.5.5 (`lgn_v_salesforce_export`), con los mismos campos que el fichero de Salesforce.
 
 Queda fuera hasta tener datos de TWP o Fluidra: los otros cuatro perfiles (sin reglas ni bloque de
 prompt, la comprobación previa los bloquea), Bélgica y Países Bajos (sin piloto de Apify, extractos ni

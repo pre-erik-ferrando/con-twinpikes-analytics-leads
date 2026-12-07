@@ -291,7 +291,7 @@ OPS_TABLES: dict[str, Table] = {t.name: t for t in [
                                        C("inserted_at", TS, default="now64(3)")],
           order_by=("capture_batch_id",), comment="One capture batch (review: 'lote de captación')"),
     Table(DB["ops"], "capture_batch_lead", [C("capture_batch_id", "String"), C("business_id", "UInt64"),
-                                            C("country", LC), PROFILE, C("run_id", "String"),
+                                            C("country", LC), C("profile", LC, D.PROFILES), C("run_id", "String"),
                                             C("inserted_at", TS, default="now64(3)")],
           order_by=("capture_batch_id", "business_id"), comment="A business belongs to one or more batches"),
 ]}

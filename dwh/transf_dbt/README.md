@@ -24,6 +24,7 @@ models/leads/
 | Google categories to classify | `lgn_v_category_pending` |
 | Runs | `lgn_v_run_summary` |
 | Control set coverage | `lgn_v_coverage` |
+| Salesforce export (DT.1.5.5; not read by Intelek), same values as the file | `lgn_v_salesforce_export` |
 
 ## Commands
 

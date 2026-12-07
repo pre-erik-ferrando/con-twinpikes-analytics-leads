@@ -46,6 +46,27 @@ def ch():
     return st
 
 
+def _assert_export_view_equals_the_file_fields(ch, ctx):
+    """lgn_v_salesforce_export (DT.1.5.5) gives, for each Approved lead, the values the export writes
+    (steps/export.lead_fields)."""
+    from leadgen.steps.export import approved_leads, lead_fields
+    from leadgen.steps.common import capture_batch_leads
+    ids = approved_leads(ch, ctx.country, ctx.profile, capture_batch_leads(ch, ctx.capture_batch_id))
+    assert ids
+    py = {r["business_id"]: r for r in lead_fields(ch, ctx.config(), ctx.country, ctx.profile, ids)}
+    res = ch.client.query("SELECT * FROM fld_bizlgn.lgn_v_salesforce_export")
+    sql = {int(r["business_id"]): r for r in (dict(zip(res.column_names, row)) for row in res.result_rows)}
+    assert set(sql) == set(py)
+    for b, p in py.items():
+        s = sql[b]
+        for k, v in p.items():
+            got = s[k]
+            if isinstance(v, float) or isinstance(got, float):
+                assert got == pytest.approx(v), (b, k)
+            else:
+                assert got == v, (b, k, got, v)
+
+
 def _dbt(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["dbt", *args, "--profiles-dir", "."], cwd=DBT_DIR, env=os.environ.copy(),
                           capture_output=True, text=True)
@@ -59,6 +80,7 @@ def test_full_flow_then_every_dbt_model_and_test(ch, tmp_path):
     _, enr = run_enrich(ch, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops", llm_mode="DIRECT"))
     assert enr["scored"] >= 1
     approve_rest(ch, ctx.capture_batch_id, "ops")
+    _assert_export_view_equals_the_file_fields(ch, ctx)
     _, xs = run_export(ch, ctx.capture_batch_id, "ops", tmp_path)
     assert xs["exported"] >= 1
     confirm(ch, xs["export_id"], "UPLOADED", "ops")
