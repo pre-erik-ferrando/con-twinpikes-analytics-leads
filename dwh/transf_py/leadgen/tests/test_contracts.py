@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import sqlglot
 
@@ -105,3 +106,9 @@ def test_pk_row_is_the_primary_key_of_the_editable_tables():
     for t in {**ddl.CONFIG_TABLES, **ddl.WRITEBACK_TABLES}.values():
         assert t.names[0] == "row" and t.order_by == ("row",), t.name
         assert "GROUP BY src.pk_row" in ddl.current_view_sql(t), t.name
+
+
+def test_the_root_requirements_are_the_engines():
+    """Intelek installs requirements.txt from the repository root: it must be the engine's, unchanged."""
+    here = Path(__file__).resolve().parents[1]
+    assert (here.parents[2] / "requirements.txt").read_text() == (here / "requirements.txt").read_text()
