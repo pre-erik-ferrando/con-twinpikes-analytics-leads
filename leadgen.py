@@ -23,7 +23,7 @@ upload files, everything is launched from here and the results are read in the l
     python leadgen.py review --capture-batch cb_…               # leads To review
     python leadgen.py reject --capture-batch cb_… --business-id N --reason KA_CHAIN
     python leadgen.py reopen --capture-batch cb_… --business-id N    # back To review
-    python leadgen.py approve-rest --capture-batch cb_… [--yes]
+    python leadgen.py approve-rest --capture-batch cb_… [--no]   # the save of DT.8.1; --no only counts
     python leadgen.py export --capture-batch cb_… --out exports/
     python leadgen.py confirm-export exp_… --status FAILED     # the upload failed: export again
     python leadgen.py load-sf-status lgn_sf_status_YYYYMM.csv  # Salesforce's monthly status file (DT.8.4)
@@ -468,8 +468,8 @@ def cmd(ns) -> int:
     if c == "approve-rest":
         from leadgen.steps.maintenance import approve_rest, to_review
         n = len(to_review(st, ns.capture_batch))
-        if not ns.yes:
-            print(f"{n} leads would be approved (Approve the rest of the batch). Repeat with --yes.")
+        if ns.no:          # DT.8.1: saving approves the rest; --no only says how many it would
+            print(f"{n} leads would be approved (Approve the rest of the batch). Run it without --no to approve them.")
             return 0
         print(f"{save_validation(ns.capture_batch, user(ns))['approved']} leads approved")
         return 0
@@ -575,7 +575,7 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("approve-extract"); s.add_argument("run_id"); s.add_argument("--comment")
     s = sub.add_parser("review"); s.add_argument("--capture-batch", required=True)
     s = sub.add_parser("approve-rest"); s.add_argument("--capture-batch", required=True)
-    s.add_argument("--yes", action="store_true")
+    s.add_argument("--no", action="store_true", help="only count the leads it would approve")
     s = sub.add_parser("reject"); s.add_argument("--capture-batch", required=True)
     s.add_argument("--business-id", type=int, required=True); s.add_argument("--reason", required=True)
     s.add_argument("--customer-code"); s.add_argument("--subsidiary"); s.add_argument("--duplicate-of", type=int)

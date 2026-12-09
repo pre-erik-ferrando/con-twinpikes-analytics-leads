@@ -38,7 +38,7 @@ lista). Necesita la VPN y el `.env`.
    - Una ejecución que se quedó a medias y no se va a retomar: `cancel RUN` (libera sus zonas y su
      tanda; avisa de los lotes que sigan en el proveedor, que se cancelan allí).
 4. **Validación** en Intelek (`lgn_v_validation_queue`) o por línea de comandos: `review`, `reject
-   --business-id N --reason KA_CHAIN`, y `approve-rest --capture-batch cb_… --yes` para aprobar el resto.
+   --business-id N --reason KA_CHAIN`, y `approve-rest --capture-batch cb_…` para aprobar el resto (con `--no` solo cuenta los que aprobaría).
 5. **Exportación**: `export --capture-batch cb_… --out exports/` genera
    `<país>_salesforce_upload_<fecha>.xlsx` y sus leads pasan a Published. Se carga en el cockpit (o en
    Salesforce, cuando lo sustituya). Si la carga falla: `confirm-export exp_… --status FAILED`; los leads

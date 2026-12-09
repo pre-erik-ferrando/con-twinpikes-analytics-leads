@@ -119,7 +119,7 @@ Sin cambios sobre la definición.
 - Extracto de clientes (definición v3.3, DT.5.1.3): sin extracto del país, o con más de 7 días, la captación
   espera en `NEEDS_APPROVAL` hasta una aprobación `STALE_CUSTOMER_EXTRACT` (`approve-extract RUN` y
   `resume RUN`, o `--approve-stale-extract` al lanzarla). Sin extracto, el cruce se omite con aviso.
-- Validación con alcance explícito: `approve-rest` muestra el recuento y exige `--yes`; un aprobado
+- Validación: como en DT.8.1, `approve-rest` (guardar) aprueba el resto del lote; con `--no` solo muestra el recuento (desde el 09-12-2026; antes exigía `--yes`). Un aprobado
   vuelve a To review con `reopen` mientras no se exporta (o su exportación se confirmó FAILED).
 - Un lead que pasa a revisión sin el modelo (sin web y sin candidatos de cliente) también se puntúa, para
   que aparezca en la cola de validación.

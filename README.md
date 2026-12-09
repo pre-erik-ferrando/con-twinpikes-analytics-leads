@@ -36,7 +36,7 @@ filter        model       rejects with   Salesforce
 python leadgen.py complete --country AT --areas AT-501 --terms Poolbau,Poolshop  # what Intelek requests: one run
 python leadgen.py poll --loop                  # runs Intelek's requests (biz_run_request), continues approved runs, batches
 python leadgen.py review --capture-batch cb_…                                    # or Intelek, lgn_v_validation_queue
-python leadgen.py approve-rest --capture-batch cb_… --yes
+python leadgen.py approve-rest --capture-batch cb_…
 python leadgen.py export --capture-batch cb_… --out exports/
 python leadgen.py confirm-export exp_… --status FAILED       # only if the upload failed: export again
 ```
