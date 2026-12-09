@@ -50,6 +50,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "dwh" / "transf_py"))
+# Intelek loads this file as a module named "leadgen", which hides the engine package of the same name:
+# drop it from sys.modules so the imports below find the package (Intelek keeps its own reference to this one).
+if getattr(sys.modules.get("leadgen"), "__file__", None) == __file__:
+    del sys.modules["leadgen"]
 
 from leadgen import ddl, runs, seed_loader  # noqa: E402
 from leadgen import loaders  # noqa: E402
