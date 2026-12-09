@@ -3,7 +3,8 @@
 El contrato de cada tabla que escriben el motor o Intelek está en un solo sitio,
 [`ddl.py`](../../dwh/transf_py/leadgen/ddl.py); las fuentes de dbt se generan de él. Nombres lógicos en el
 código; en las tablas que lee o escribe Intelek (`biz_cfg_*`, `biz_lead_validation`, `lgn_v_*`), nombres
-físicos de estilo A: clave `pk_`, texto `des_`, importe `imp_`, resto `val_`, fechas `dt_`.
+físicos de estilo A: clave `pk_`, texto `des_`, importe `imp_`, resto `val_`, fechas `dt_`. En las tablas que
+edita Intelek el único `pk_` es `pk_row`; las columnas de su clave natural llevan `des_` o `val_` como las demás.
 
 ## fld_landinglgn (tal cual)
 
@@ -26,7 +27,7 @@ incluidos, con el descuento de lote y los precios de lectura y escritura de cach
 |---|---|
 | Configuración (Intelek) | 23 `biz_cfg_*` (las del anexo A) y sus vistas `biz_cfg_*_current` ([Configuración](configuracion.md)) |
 | Escritas por Intelek | `biz_lead_validation`, `biz_run_approval`, `biz_suppression_request`, cada una con su vista `_current` (DT.1) |
-| Número de fila | Las 26 tablas que edita Intelek empiezan por `pk_row` (`UInt32`): un número por fila insertada, el máximo + 1, que pone Intelek o `leadgen.py`. Identifica la fila, no el registro: el registro sigue siendo su clave natural y su fila vigente, la última. Cada cambio lleva un `pk_row` nuevo |
+| Número de fila | Las 26 tablas que edita Intelek empiezan por `pk_row` (`UInt32`): un número por fila insertada, el máximo + 1, que pone Intelek o `leadgen.py`. Identifica la fila, no el registro: el registro sigue siendo su clave natural (sin prefijo `pk_`, que solo lleva `pk_row`) y su fila vigente, la última. Cada cambio lleva un `pk_row` nuevo |
 | Resultados del motor | `place_norm_out`, `business_link_out`, `business_identity_out` (empresas absorbidas y posibles duplicados), `customer_norm_out`, `customer_match_out`, `web_validation_out`, `export_lead_out` (con la puntuación congelada al exportar). Lo que es una regla sobre otras tablas no se guarda: las exclusiones (`lgn_f_exclusion`), los estados de Salesforce (`lgn_d_sf_status_row` con cada fila del fichero y sus avisos, `lgn_d_sf_status` por mes) y las categorías sin clasificar (`lgn_v_category_pending`) son vistas, y el motor las lee (`store.read_view`) |
 | Hechos vigentes (dbt) | `lgn_f_rule_evaluation` (el filtro de relevancia: la única implementación, en SQL, con la configuración vigente, sobre los textos que el motor normaliza en `place_norm_out`), `lgn_f_customer_match`, `lgn_f_score` (la congelada al exportar, si no la viva), `lgn_f_exclusion`, `lgn_f_export_lead`, `lgn_f_validation` |
 | Puntuación (dbt) | `lgn_f2_score_component` (un tramo por factor) y `lgn_f2_score` (total, rating, desglose): la única implementación de la puntuación, en SQL y con la configuración vigente (`lgn_a_scoring_rule`, `lgn_a_rating_band`, `lgn_a_brand`, `lgn_a_shared_domain`, `lgn_a_run_parameter`). El motor la lee (`store.lead_scores`) y la congela al exportar. `run_db_tests.sh` la comprueba contra lo que daba el motor en Python y contra los ejemplos de la definición |

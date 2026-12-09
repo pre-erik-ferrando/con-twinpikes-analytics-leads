@@ -67,9 +67,16 @@ def test_seed_never_overwrites_an_intelek_edit():
 # --------------------------------------------------------------------------- DDL
 def test_style_a_physical_names():
     t = ddl.CONFIG_TABLES["biz_cfg_search_term"]
-    assert [t.physical(c) for c in ("country", "language", "term", "priority", "active", "notes", "updated_by",
-                                    "inserted_at")] == ["pk_country", "pk_language", "pk_term", "val_priority",
-                                                        "val_active", "des_notes", "updated_by", "inserted_at"]
+    assert [t.physical(c) for c in ("row", "country", "language", "term", "priority", "active", "notes", "updated_by",
+                                    "inserted_at")] == ["pk_row", "des_country", "des_language", "des_term",
+                                                        "val_priority", "val_active", "des_notes", "updated_by",
+                                                        "inserted_at"]
+
+
+def test_pk_row_is_the_only_pk_of_the_editable_tables():
+    for t in {**ddl.CONFIG_TABLES, **ddl.WRITEBACK_TABLES}.values():
+        assert t.names[0] == "row"
+        assert [t.physical(c) for c in t.names if t.physical(c).startswith("pk_")] == ["pk_row"], t.name
     assert ddl.CONFIG_TABLES["biz_cfg_strategic_zone"].physical("market_eur") == "imp_market_eur"
 
 

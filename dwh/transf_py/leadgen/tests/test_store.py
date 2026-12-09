@@ -25,7 +25,7 @@ def test_insert_uses_physical_names_and_leaves_server_defaults_out():
                                                        "updated_by": "seed"}])
     table, data, cols = c.inserts[0]
     assert table == "fld_bizlgn.biz_cfg_rating_band"
-    assert cols == ["pk_row", "pk_country", "pk_rating", "val_min_score", "updated_by"]   # active, inserted_at: server
+    assert cols == ["pk_row", "des_country", "des_rating", "val_min_score", "updated_by"]   # active, inserted_at: server
     assert data == [[8, None, "HOT", 30, "seed"]]                                    # pk_row: max + 1
 
 
@@ -59,6 +59,6 @@ def test_select_translates_names_and_binds_parameters():
     ClickHouseStore(c).select("biz_lead_validation", {"business_id": [1, 2], "country": "AT", "comment": None},
                               columns=["business_id", "decision"])
     sql, params = c.queries[0]
-    assert sql.startswith("SELECT pk_business_id AS business_id, des_decision AS decision FROM fld_bizlgn.")
-    assert "pk_business_id IN %(p0)s" in sql and "des_country = %(p1)s" in sql and "des_comment IS NULL" in sql
+    assert sql.startswith("SELECT val_business_id AS business_id, des_decision AS decision FROM fld_bizlgn.")
+    assert "val_business_id IN %(p0)s" in sql and "des_country = %(p1)s" in sql and "des_comment IS NULL" in sql
     assert params == {"p0": [1, 2], "p1": "AT"}

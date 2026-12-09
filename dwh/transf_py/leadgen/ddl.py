@@ -8,10 +8,11 @@ dbt never creates these: a model would drop+create them and lose what was writte
 runs `all_ddl()` (CREATE ... IF NOT EXISTS, idempotent) before every run; dbt declares them as sources.
 
 Column names: the code uses LOGICAL names everywhere. Tables Intelek reads or writes (style_a=True)
-have PHYSICAL names in "style A" (DT.1.1.3): natural key -> pk_, text -> des_, money -> imp_, the rest
--> val_; inserted_at and updated_by unchanged. `physical()` derives them; store.py translates.
-Every table Intelek edits starts with `row` (pk_row): a number per inserted row, max + 1, given by Intelek
-and by store.insert. It names the row, not the record: the record is still its natural key.
+have PHYSICAL names in "style A" (DT.1.1.3): text -> des_, money -> imp_, the rest -> val_; inserted_at and
+updated_by unchanged. `physical()` derives them; store.py translates. The only pk_ is pk_row, the first
+column of every table Intelek edits: a number per inserted row, max + 1, given by Intelek and by
+store.insert. It names the row, not the record: the record is still its natural key (`key`), whose
+columns carry des_/val_ like any other.
 """
 from __future__ import annotations
 
@@ -44,7 +45,7 @@ class Table:
     db: str
     name: str
     columns: list[Col]
-    key: tuple[str, ...] = ()         # natural key (argMax resolution for config, pk_ in style A)
+    key: tuple[str, ...] = ()         # natural key (argMax resolution for config)
     order_by: tuple[str, ...] = ()
     partition_by: str | None = None
     style_a: bool = False
@@ -62,8 +63,8 @@ class Table:
         if not self.style_a or name in ("inserted_at", "updated_by"):
             return name
         c = self.col(name)
-        if name in self.key or name == "row":
-            return f"pk_{name}"
+        if name == "row":
+            return "pk_row"
         if c.money:
             return f"imp_{name}"
         if ("String" in c.type or "Enum" in c.type) and "Array" not in c.type or c.type.startswith("Array(String"):
