@@ -55,6 +55,37 @@ sys.path.insert(0, str(ROOT / "dwh" / "transf_py"))
 if getattr(sys.modules.get("leadgen"), "__file__", None) == __file__:
     del sys.modules["leadgen"]
 
+
+def _ensure_dependencies() -> None:
+    """Intelek runs this file without installing requirements.txt: a missing library is installed here, once,
+    with pip into a folder kept across runs (LEADGEN_DEPS_DIR, else ~/.cache/leadgen-deps/<requirements hash>)."""
+    import hashlib
+    import importlib
+    import importlib.util
+    import os
+    import subprocess
+    modules = ("clickhouse_connect", "pandas", "openpyxl", "requests", "bs4", "phonenumbers", "rapidfuzz",
+               "anthropic", "openai")
+    if all(importlib.util.find_spec(m) for m in modules):
+        return
+    req = ROOT / "requirements.txt"
+    digest = hashlib.sha256(req.read_bytes()).hexdigest()[:12]
+    target = Path(os.environ.get("LEADGEN_DEPS_DIR") or Path.home() / ".cache" / "leadgen-deps" / digest)
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        target = ROOT / ".deps"
+    sys.path.insert(0, str(target))
+    importlib.invalidate_caches()
+    if all(importlib.util.find_spec(m) for m in modules):
+        return
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
+                           "--target", str(target), "-r", str(req)])
+    importlib.invalidate_caches()
+
+
+_ensure_dependencies()
+
 from leadgen import ddl, runs, seed_loader  # noqa: E402
 from leadgen import loaders  # noqa: E402
 from leadgen.config import precheck  # noqa: E402

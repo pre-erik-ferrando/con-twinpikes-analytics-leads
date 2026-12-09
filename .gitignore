@@ -65,3 +65,4 @@ docs/source/
 /.clickhouse/
 .last_batch_poll
 .poll.lock
+.deps/
