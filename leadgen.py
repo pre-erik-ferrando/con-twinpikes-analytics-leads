@@ -199,12 +199,38 @@ def _list(v) -> list[str]:
     return [x.strip() for x in (v.split(",") if isinstance(v, str) else v) if x and x.strip()]
 
 
-def poll() -> list[dict]:
+# Intelek passes the ClickHouse connection as its secret `credentials_dwh` (a dict, or its JSON: host, port, user,
+# password, schema), as in con-twinpikes-analytics; the providers' keys as parameters named like their variable.
+DWH_SECRET_KEYS = {"host": "DBT_CH_HOST", "port": "DBT_CH_PORT", "user": "DBT_CH_USER",
+                   "password": "DBT_CH_PASSWORD", "schema": "DBT_CH_SCHEMA"}
+
+
+def _credentials(credentials_dwh=None, apify_token=None, openai_api_key=None, anthropic_api_key=None) -> None:
+    """Intelek's credentials into the environment (what is already set wins), then `.env` for what is left."""
+    import os
+    secret = credentials_dwh
+    if isinstance(secret, str) and secret.strip():
+        try:
+            secret = json.loads(secret)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"the credentials_dwh secret is not valid JSON: {e.msg}") from None
+    if secret is not None and not isinstance(secret, dict):
+        raise ValueError(f"credentials_dwh is a {type(secret).__name__}, expected a dict with the keys "
+                         f"{', '.join(DWH_SECRET_KEYS)}")
+    pairs = {var: (secret or {}).get(key) for key, var in DWH_SECRET_KEYS.items()}
+    pairs.update({"APIFY_TOKEN": apify_token, "OPENAI_API_KEY": openai_api_key, "ANTHROPIC_API_KEY": anthropic_api_key})
+    for var, value in pairs.items():
+        if value not in (None, "") and not os.environ.get(var):
+            os.environ[var] = str(value)
+    load_dotenv(ROOT / ".env")
+
+
+def poll(credentials_dwh=None, apify_token=None, openai_api_key=None, anthropic_api_key=None) -> list[dict]:
     """One pass of the orchestrator (DT.9.1, DT.9.4): new requests, COMPLETE runs' second phase, approved runs and,
     every batch_poll_interval_min, the model's batches. For Intelek to schedule every run_request_poll_interval_s."""
     import fcntl
     import time
-    load_dotenv(ROOT / ".env")
+    _credentials(credentials_dwh, apify_token, openai_api_key, anthropic_api_key)
     lock = open(ROOT / ".poll.lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)        # a pass still running: this one does nothing
@@ -223,17 +249,17 @@ def poll() -> list[dict]:
     return poll_once(st, batches)
 
 
-def save_validation(capture_batch: str, by: str | None = None) -> dict:
+def save_validation(capture_batch: str, by: str | None = None, credentials_dwh=None) -> dict:
     """3. Save of the validation (DT.8.1): every lead of the batch still To review becomes Approved."""
     from leadgen.steps.maintenance import approve_rest
-    load_dotenv(ROOT / ".env")
+    _credentials(credentials_dwh)
     return {"capture_batch_id": capture_batch, "approved": approve_rest(store(), capture_batch, _who(by))}
 
 
-def export(capture_batch: str, out: str = "exports", by: str | None = None) -> dict:
+def export(capture_batch: str, out: str = "exports", by: str | None = None, credentials_dwh=None) -> dict:
     """4. Export of the batch's approved leads: the Salesforce file; they become Published."""
     from leadgen.steps.export import run_export
-    load_dotenv(ROOT / ".env")
+    _credentials(credentials_dwh)
     ctx, summary = run_export(store(), capture_batch, _who(by), Path(out))
     return summary
 
