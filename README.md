@@ -47,7 +47,7 @@ Step by step, with the monthly tasks: [Operación](docs/outline/operacion.md).
 
 ## Reproducing the environment
 
-Python **3.12** (CI pins it in [`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
+Python **3.12** (CI pins it in [`.github/workflows/tests.yml`](.github/workflows/tests.yml)). The engine also runs on **3.9**, the version Intelek uses: `requirements.txt` only pins versions that install there, and `leadgen.py` installs them itself when Intelek runs it.
 
 ```bash
 python -m venv .venv && source .venv/bin/activate

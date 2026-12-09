@@ -1,14 +1,15 @@
 # The engine (leadgen.py and dwh/transf_py/leadgen). dbt does not use them. Exact versions: the ones the
-# tests pass with; a bump is a deliberate change, tested first.
-clickhouse-connect==1.6.0
-pandas==3.0.3
+# tests pass with; a bump is a deliberate change, tested first. They must install on Python 3.9: the
+# version Intelek runs; hence pandas 2.x, clickhouse-connect 0.x, anthropic 0.x and openai 2.x.
+clickhouse-connect==0.15.1
+pandas==2.3.3
 openpyxl==3.1.5
-requests==2.34.2
+requests==2.32.5
 beautifulsoup4==4.15.0
-phonenumbers==9.0.15
-rapidfuzz==3.14.1
-anthropic==2.7.0
-openai==3.55.0
+phonenumbers==9.0.45
+rapidfuzz==3.13.0
+anthropic==0.125.0
+openai==2.48.0
 # Rendering of JavaScript-only websites (DT.6.2); also needs the browser: `playwright install chromium`.
 # Without the browser the crawler still runs, and those sites stay HTTP-only.
 playwright==1.55.0

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 import time
-from typing import Callable, Protocol
+from typing import Callable, Optional, Protocol, Tuple
 
 from .normalize import vat_format_ok
 
@@ -33,7 +33,7 @@ class VatChecker(Protocol):
 
 
 # http(method, url, headers, body) -> (status code, text)
-Http = Callable[[str, str, dict, str | None], tuple[int, str]]
+Http = Callable[[str, str, dict, Optional[str]], Tuple[int, str]]   # typing forms: Python 3.9 (Intelek)
 
 
 def _requests_http(method: str, url: str, headers: dict, body: str | None) -> tuple[int, str]:
