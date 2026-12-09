@@ -39,6 +39,8 @@ class EnrichRequest:
     max_leads: int | None = None
     reread: bool = False
     request_id: str | None = None                              # the biz_run_request row it comes from
+    approve_cost_usd: float | None = None                      # COST approved with the request (a COMPLETE run's)
+    parent_run_id: str | None = None                           # the COMPLETE run it belongs to (steps/complete.py)
 
 
 def _fail(ctx, msg):
@@ -135,12 +137,17 @@ def run_enrich(store, provider: llm.Provider, crawler: Crawler | None, req: Enri
     est = estimate(cfg, len(to_process), mode)
     store.insert("cost_ledger", [{"run_id": ctx.run_id, "provider": "LLM", "kind": "ESTIMATED", "amount_usd": est,
                                   "detail": f"{len(to_process)} requests, mode {mode}"}])
-    if cost.needs_approval(est, float(cfg.param("cost_approval_threshold_usd")), None):
+    if req.approve_cost_usd is not None:
+        store.insert("biz_run_approval", [{"run_id": ctx.run_id, "approval_type": "COST",
+                                           "approved_amount_usd": req.approve_cost_usd,
+                                           "approved_by": req.requested_by, "comment": "approved with the request"}])
+    if cost.needs_approval(est, float(cfg.param("cost_approval_threshold_usd")), req.approve_cost_usd):
         ctx.set_state("NEEDS_APPROVAL", f"estimated {est:.2f} USD for {len(to_process)} leads; "
                                                 f"approve COST for run {ctx.run_id} and resume it")
         return ctx, {"run_id": ctx.run_id, "state": ctx.state, "estimate_usd": est, "to_process": len(to_process)}
     ctx.set_state("RUNNING")
-    return _process(ctx, cfg, provider, crawler, req, to_process, reused, est)
+    return _process(ctx, cfg, provider, crawler, req, to_process, reused,
+                    max(est, req.approve_cost_usd) if req.approve_cost_usd is not None else est)
 
 
 def resume_enrich(store, provider: llm.Provider, crawler: Crawler | None, run_id: str,

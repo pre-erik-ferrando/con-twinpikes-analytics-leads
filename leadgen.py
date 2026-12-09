@@ -129,9 +129,22 @@ def _resume_enrich(st, row):
     return {**summary, "log": ctx.log}
 
 
-def _resume(st, row) -> dict:
+def _engine(st, country, profile):
+    from leadgen.llm import make_provider
+    from leadgen.steps.complete import Engine
+    from leadgen.vat import PublicVatChecker
+    cfg = _cfg(st, country, profile)
+    return Engine(_capturer(cfg), make_provider(cfg), _crawler(cfg), PublicVatChecker.from_config(cfg),
+                  make_provider(cfg, check=True))
+
+
+def _resume(st, row, batches: bool = True) -> dict:
     """One run one step further: a capture or import list after its approval, an enrichment after its approval
     or while its batches run."""
+    if row["run_type"] == "COMPLETE":
+        from leadgen.steps import complete
+        ctx, summary = complete.advance(st, _engine(st, row["country"], row["profile"]), row["run_id"], batches)
+        return {**summary, "log": ctx.log}
     if row["run_type"] in ("CAPTURE", "IMPORT_LIST"):
         from leadgen.steps.capture import resume_capture
         cfg = _cfg(st, row["country"], row["profile"])
@@ -154,8 +167,14 @@ def _list(v) -> list[str]:
 def poll() -> list[dict]:
     """One pass of the orchestrator (DT.9.1, DT.9.4): new requests, COMPLETE runs' second phase, approved runs and,
     every batch_poll_interval_min, the model's batches. For Intelek to schedule every run_request_poll_interval_s."""
+    import fcntl
     import time
     load_dotenv(ROOT / ".env")
+    lock = open(ROOT / ".poll.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)        # a pass still running: this one does nothing
+    except BlockingIOError:
+        return [{"message": "a poll pass is still running"}]
     st = store()
     stamp = ROOT / ".last_batch_poll"
     every = 60 * float(_cfg(st, None).param("batch_poll_interval_min", 15))
@@ -186,12 +205,13 @@ def export(capture_batch: str, out: str = "exports", by: str | None = None) -> d
 
 def _complete(st, country, profile, areas, terms, by, max_places=None, subdivide=False, llm_mode="AUTO",
               request_id=None) -> dict:
-    """A COMPLETE run (DT.9.4): its capture now; poll starts the enrichment of its batch when the capture closes."""
-    from leadgen.steps.capture import CaptureRequest, run_capture
-    cr = CaptureRequest(country, profile or "POOL_SPECIALIST", list(areas), list(terms), by, max_places or None,
-                        bool(subdivide), request_id=request_id, complete_llm_mode=llm_mode or "AUTO")
-    ctx, summary = run_capture(st, _capturer(_cfg(st, cr.country, cr.profile)), cr)
-    return {"run_id": ctx.run_id, **summary}
+    """A COMPLETE run (DT.9): one estimate and approval, then phase A and phase B (steps/complete.py)."""
+    from leadgen.steps import complete
+    profile = profile or "POOL_SPECIALIST"
+    ctx, summary = complete.start(st, _engine(st, country, profile), complete.CompleteRequest(
+        country, profile, list(areas), list(terms), by, max_places or None, bool(subdivide), llm_mode or "AUTO",
+        request_id))
+    return {**summary, "log": ctx.log}
 
 
 def _launch(st, req: dict) -> dict:
@@ -226,23 +246,16 @@ def _launch(st, req: dict) -> dict:
 
 def poll_once(st, batches: bool = True) -> list[dict]:
     """What the orchestrator does by itself (DT.9.1, DT.9.4): launches every new request of biz_run_request,
-    starts the second phase (enrichment) of every COMPLETE run whose capture closed, continues every run
-    approved in Intelek and, with `batches`, collects the model's batches."""
+    carries every COMPLETE run through its phases, continues every run approved in Intelek and, with
+    `batches`, collects the model's batches."""
     done = []
     todo = [("request", r) for r in runs.new_requests(st)]
-    todo += [("phase_b", r) for r in runs.complete_to_enrich(st)]
-    todo += [("continue", r) for r in runs.to_continue(st) if batches or r["state"] != "AWAITING_BATCHES"]
+    todo += [("continue", r) for r in runs.to_continue(st)
+             if batches or r["state"] != "AWAITING_BATCHES" or r["run_type"] == "COMPLETE"]
     for kind, row in todo:
-        key = ({"request_id": str(row["request_id"])} if kind == "request" else
-               {"capture_batch_id": row["capture_batch_id"]} if kind == "phase_b" else {"run_id": row["run_id"]})
+        key = {"request_id": str(row["request_id"])} if kind == "request" else {"run_id": row["run_id"]}
         try:
-            if kind == "request":
-                r = _launch(st, row)
-            elif kind == "phase_b":
-                r = _start_enrich(st, row["capture_batch_id"], row["requested_by"], row["llm_mode"],
-                                  request_id=row["request_id"])
-            else:
-                r = _resume(st, row)
+            r = _launch(st, row) if kind == "request" else _resume(st, row, batches)
             done.append({**key, "state": r.get("state"), "message": r.get("message")})
         except Exception as e:            # one failing (it is left FAILED) does not stop the others
             done.append({**key, "error": f"{type(e).__name__}: {e}"})

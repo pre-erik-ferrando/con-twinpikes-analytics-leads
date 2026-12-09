@@ -33,8 +33,7 @@ filter        model       rejects with   Salesforce
 ```
 
 ```bash
-python leadgen.py capture --country AT --areas AT-501 --terms Poolbau,Poolshop   # -> capture batch cb_…
-python leadgen.py enrich --capture-batch cb_…                                    # cost approval if above 10 USD
+python leadgen.py complete --country AT --areas AT-501 --terms Poolbau,Poolshop  # what Intelek requests: one run
 python leadgen.py poll --loop                  # runs Intelek's requests (biz_run_request), continues approved runs, batches
 python leadgen.py review --capture-batch cb_…                                    # or Intelek, lgn_v_validation_queue
 python leadgen.py approve-rest --capture-batch cb_… --yes

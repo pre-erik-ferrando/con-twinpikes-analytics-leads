@@ -90,12 +90,13 @@ SF_STATUSES = ("CONVERTED", "WORKING", "NURTURING", "DISCARDED")
 SF_REASONS = ("BUSINESS_CLOSED", "NO_POOL_EQUIPMENT", "ALREADY_CUSTOMER")
 
 # --- Runs (review, DT.9) -----------------------------------------------------------------------
-RUN_TYPES = ("CAPTURE", "ENRICH", "REPROCESS_RULES", "SCORE_ONLY", "CUSTOMER_REMATCH", "IMPORT_LIST", "EXPORT")
-# What Intelek can request in biz_run_request (Annex A). COMPLETE is the whole run of DT.9.4: a capture and,
-# when it closes, the enrichment of its batch.
+RUN_TYPES = ("CAPTURE", "ENRICH", "REPROCESS_RULES", "SCORE_ONLY", "CUSTOMER_REMATCH", "IMPORT_LIST", "EXPORT",
+             "COMPLETE")
+# What Intelek can request in biz_run_request (Annex A). COMPLETE is the whole run of DT.9.4 (steps/complete.py).
 REQUEST_RUN_TYPES = ("COMPLETE", "REPROCESS_RULES", "SCORE_ONLY")
 RUN_STATES = ("REQUESTED", "SNAPSHOT_FROZEN", "NEEDS_APPROVAL", "RUNNING", "AWAITING_BATCHES",
               "COLLECTING", "CLOSED", "FAILED", "CANCELLED",
+              "PHASE_A_RUNNING", "PHASE_B_RUNNING",   # a COMPLETE run (DT.9.2)
               "AWAITING_COST_APPROVAL")         # the former name of NEEDS_APPROVAL, in runs before 2026-12-02
 TERMINAL_RUN_STATES = ("CLOSED", "FAILED", "CANCELLED")
 APPROVAL_TYPES = ("COST", "STALE_CUSTOMER_EXTRACT")

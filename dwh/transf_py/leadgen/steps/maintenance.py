@@ -190,6 +190,12 @@ def cancel_run(store, run_id: str, by: str) -> dict:
                     for r in latest(store.select("llm_batch", {"run_id": run_id}), ("batch_id",)).values()
                     if r["status"] in ("PREPARING", "SUBMITTED")]
     ctx.set_state("CANCELLED", f"cancelled by {by} (was {before})")
+    if ctx.run_type == "COMPLETE":                 # its capture and enrichment go with it
+        rows = store.select("pipeline_run")
+        kids = {r["run_id"] for r in rows if json.loads(r.get("request_json") or "{}").get("parent_run_id") == run_id}
+        for kid, cur in runs.current_states([r for r in rows if r["run_id"] in kids]).items():
+            if cur["state"] not in TERMINAL_RUN_STATES:
+                open_batches += cancel_run(store, kid, by)["batches_left_at_provider"]
     return {"run_id": run_id, "was": before, "batches_left_at_provider": open_batches}
 
 

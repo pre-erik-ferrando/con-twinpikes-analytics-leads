@@ -18,11 +18,12 @@ lista). Necesita la VPN y el `.env`.
    Si la captación falla a medias (Apify caído, Ctrl-C), `capture --retry RUN` la repite con la misma
    petición y solo paga las búsquedas que no terminaron: las demás se leen de `gmaps_place`.
    **Desde Intelek** (DT.9.1): la petición se escribe en `biz_run_request` (`run_type` COMPLETE, país,
-   perfil, términos, zonas, tope, subdividir, modo del modelo) y `poll`, programado cada
-   `run_request_poll_interval_s`, la lanza: la captación y, al cerrarse, el enriquecimiento de su tanda.
-   `poll` también continúa cada ejecución en `NEEDS_APPROVAL` en cuanto se aprueba en Intelek
-   (`biz_run_approval`) y recoge los lotes del modelo cada `batch_poll_interval_min`. A mano:
-   `complete --country … --areas … --terms …`.
+   perfil, términos, zonas, tope, subdividir, modo del modelo) y `poll()`, programado cada minuto, la
+   lanza como una ejecución COMPLETE: estima todo el coste (Apify y modelo, contando como lead cada
+   resultado posible) y, por encima del umbral o con el extracto antiguo, espera en `NEEDS_APPROVAL` hasta
+   que se aprueba en Intelek (`biz_run_approval`, con el `run_…` de la COMPLETE). Después `PHASE_A_RUNNING`,
+   `AWAITING_BATCHES` en modo lote, `PHASE_B_RUNNING` y `CLOSED`, todo con el mismo `run_…`; `poll()` la
+   lleva de un estado al siguiente. A mano: `complete --country … --areas … --terms … [--mode …]`.
 2. **Categorías nuevas**: revisar `lgn_v_category_pending` y clasificarlas en `biz_cfg_category_rule`;
    cuentan desde la siguiente ejecución (o `reprocess`, gratis).
 3. **Enriquecimiento**: `enrich --capture-batch cb_… [--mode AUTO|BATCH|DIRECT] [--max-leads N]`.

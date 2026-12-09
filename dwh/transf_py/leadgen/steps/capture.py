@@ -41,7 +41,7 @@ class CaptureRequest:
     approve_cost_usd: float | None = None                      # Apify estimate approved with the request
     retry_of: str | None = None                                # a FAILED/CANCELLED capture: reuse its paid calls
     request_id: str | None = None                              # the biz_run_request row it comes from
-    complete_llm_mode: str | None = None                       # COMPLETE run (DT.9.4): enrich the batch next, this mode
+    parent_run_id: str | None = None                           # the COMPLETE run it belongs to (steps/complete.py)
 
 
 class RunFailed(Exception):
@@ -55,12 +55,16 @@ def _fail(ctx: RunContext, message: str):
 
 def _running_areas(store, exclude_run: str) -> dict[str, list[str]]:
     states = runs.in_progress(runs.current_states(store.select("pipeline_run")))
+    first_own = min(store.select("pipeline_run", {"run_id": exclude_run}) or [{}], key=lambda r: r.get("inserted_at", 0))
+    own = {exclude_run: json.loads(first_own.get("request_json") or "{}").get("parent_run_id")}
     out = {}
     for run_id, st in states.items():
-        if run_id == exclude_run or st["run_type"] not in ("CAPTURE", "IMPORT_LIST"):
+        if run_id == exclude_run or st["run_type"] not in ("CAPTURE", "IMPORT_LIST", "COMPLETE"):
             continue
         first = min(store.select("pipeline_run", {"run_id": run_id}), key=lambda r: r["inserted_at"])
         req = json.loads(first.get("request_json") or "{}")
+        if run_id == own.get(exclude_run) or req.get("parent_run_id") == exclude_run:
+            continue                                         # its own COMPLETE run, or a COMPLETE run's capture
         out[run_id] = req.get("area_ids", [])
     return out
 

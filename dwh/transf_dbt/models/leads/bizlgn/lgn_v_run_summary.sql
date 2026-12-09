@@ -1,11 +1,27 @@
 {{ config(materialized='view') }}
--- One row per run: type, current state, who and when, its message and cost (DT.9).
-WITH costs AS (
+-- One row per run: type, current state, who and when, its message and cost (DT.9). A COMPLETE run spends
+-- through its capture and enrichment (runs whose request names it as parent_run_id): its actual cost is theirs.
+WITH parents AS (
+    SELECT p.run_id AS run_id, JSONExtractString(p.request_json, 'parent_run_id') AS parent_run_id
+    FROM {{ source('ops', 'pipeline_run') }} AS p
+    WHERE p.state = 'REQUESTED' AND JSONExtractString(p.request_json, 'parent_run_id') != ''
+),
+own AS (
     SELECT c.run_id AS run_id,
            sumIf(c.amount_usd, c.kind = 'ESTIMATED') AS estimated_usd,
            sumIf(c.amount_usd, c.kind = 'ACTUAL')    AS actual_usd
     FROM {{ source('ops', 'cost_ledger') }} AS c
     GROUP BY c.run_id
+),
+costs AS (
+    SELECT x.run_id AS run_id, sum(x.estimated_usd) AS estimated_usd, sum(x.actual_usd) AS actual_usd
+    FROM (
+        SELECT o.run_id AS run_id, o.estimated_usd AS estimated_usd, o.actual_usd AS actual_usd FROM own AS o
+        UNION ALL
+        SELECT pa.parent_run_id AS run_id, 0 AS estimated_usd, o.actual_usd AS actual_usd
+        FROM own AS o INNER JOIN parents AS pa ON pa.run_id = o.run_id
+    ) AS x
+    GROUP BY x.run_id
 )
 SELECT
     r.run_id                                            AS pk_run_id,

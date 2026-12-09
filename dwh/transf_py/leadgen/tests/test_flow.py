@@ -903,22 +903,73 @@ def test_poll_picks_approved_runs_and_runs_waiting_for_batches(store):
     assert [(r["run_id"], r["state"]) for r in to_continue(store)] == [(ectx.run_id, "AWAITING_BATCHES")]
 
 
-def test_a_complete_request_is_launched_once_and_its_batch_enriched_next(store):
-    from leadgen.runs import complete_to_enrich, new_requests
+
+def _complete(store, mode="DIRECT", request_id=None):
+    from leadgen.steps import complete
+    eng = complete.Engine(FakeCapturer(ITEMS[:1]), FakeProvider(), crawler())
+    ctx, s = complete.start(store, eng, complete.CompleteRequest("AT", "POOL_SPECIALIST", ["AT-501"], ["Poolbau"],
+                                                                "sales.ops", 20, llm_mode=mode, request_id=request_id))
+    return eng, ctx, s
+
+
+def _states(store, run_id):
+    return [r["state"] for r in sorted(store.select("pipeline_run", {"run_id": run_id}), key=lambda r: r["inserted_at"])]
+
+
+def test_complete_run_waits_once_for_its_approval_then_runs_both_phases(store):
+    from leadgen.runs import to_continue
+    from leadgen.steps import complete
+    _threshold(store, 0.1)
+    eng, ctx, s = _complete(store)
+    assert ctx.state == "NEEDS_APPROVAL" and not eng.capturer.calls            # nothing spent yet
+    assert "approve-extract" in s["needs_approval"] and "approve-cost" in s["needs_approval"]
+    est = s["estimate_usd"]                                                    # Apify + model, one figure
+    store.insert("biz_run_approval", [
+        {"run_id": ctx.run_id, "approval_type": "STALE_CUSTOMER_EXTRACT", "approved_by": "boss"},
+        {"run_id": ctx.run_id, "approval_type": "COST", "approved_amount_usd": est, "approved_by": "boss"}])
+    assert [r["run_id"] for r in to_continue(store)] == [ctx.run_id]
+    ctx2, s2 = complete.advance(store, eng, ctx.run_id)
+    assert ctx2.state == "CLOSED" and eng.capturer.calls
+    assert _states(store, ctx.run_id) == ["REQUESTED", "SNAPSHOT_FROZEN", "NEEDS_APPROVAL", "PHASE_A_RUNNING",
+                                          "PHASE_B_RUNNING", "CLOSED"]
+    kids = complete._children(store, ctx.run_id)                               # its capture and enrichment
+    assert {k: v["state"] for k, v in kids.items()} == {"CAPTURE": "CLOSED", "ENRICH": "CLOSED"}
+    assert to_continue(store) == []                                            # nothing left for poll
+
+
+def test_complete_run_in_batch_mode_waits_for_the_batches(store):
+    from leadgen.steps import complete
+    _threshold(store, 0.1)
+    eng, ctx, s = _complete(store, mode="BATCH")
+    store.insert("biz_run_approval", [
+        {"run_id": ctx.run_id, "approval_type": "STALE_CUSTOMER_EXTRACT", "approved_by": "boss"},
+        {"run_id": ctx.run_id, "approval_type": "COST", "approved_amount_usd": s["estimate_usd"],
+         "approved_by": "boss"}])
+    assert complete.advance(store, eng, ctx.run_id)[0].state == "AWAITING_BATCHES"
+    assert complete.advance(store, eng, ctx.run_id, batches=False)[0].state == "AWAITING_BATCHES"
+    assert complete.advance(store, eng, ctx.run_id)[0].state == "CLOSED"
+
+
+def test_a_complete_request_is_launched_once(store):
+    from leadgen.runs import new_requests
     store.insert("biz_run_request", [{"run_type": "COMPLETE", "request_id": "00000000-0000-0000-0000-000000000001",
                                       "country": "AT", "profile": "POOL_SPECIALIST", "search_terms": ["Poolbau"],
-                                      "area_ids": ["AT-501"], "llm_mode": "BATCH", "requested_by": "ops"}])
+                                      "area_ids": ["AT-501"], "llm_mode": "DIRECT", "requested_by": "ops"}])
     req = new_requests(store)
     assert [r["request_id"] for r in req] == ["00000000-0000-0000-0000-000000000001"]
-    ctx, _ = _capture(store, ITEMS[:1], request_id=req[0]["request_id"], complete_llm_mode="BATCH")
-    assert ctx.state == "CLOSED" and new_requests(store) == []                    # taken: not launched again
-    assert [(r["capture_batch_id"], r["llm_mode"]) for r in complete_to_enrich(store)] == [(ctx.capture_batch_id,
-                                                                                             "BATCH")]
-    run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops", "BATCH"))
-    assert complete_to_enrich(store) == []                                        # second phase started
+    _complete(store, request_id=req[0]["request_id"])
+    assert new_requests(store) == []
 
 
-def test_a_plain_capture_has_no_second_phase(store):
-    from leadgen.runs import complete_to_enrich
-    _capture(store, ITEMS[:1])
-    assert complete_to_enrich(store) == []
+def test_cancelling_a_complete_run_cancels_its_steps(store):
+    from leadgen.steps import complete
+    _threshold(store, 0.1)
+    eng, ctx, s = _complete(store, mode="BATCH")
+    store.insert("biz_run_approval", [
+        {"run_id": ctx.run_id, "approval_type": "STALE_CUSTOMER_EXTRACT", "approved_by": "boss"},
+        {"run_id": ctx.run_id, "approval_type": "COST", "approved_amount_usd": s["estimate_usd"],
+         "approved_by": "boss"}])
+    complete.advance(store, eng, ctx.run_id)
+    maintenance.cancel_run(store, ctx.run_id, "boss")
+    assert {k: v["state"] for k, v in complete._children(store, ctx.run_id).items()} == {"CAPTURE": "CLOSED",
+                                                                                          "ENRICH": "CANCELLED"}

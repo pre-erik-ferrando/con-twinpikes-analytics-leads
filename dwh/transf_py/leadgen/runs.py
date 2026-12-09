@@ -15,12 +15,16 @@ from .domain import TERMINAL_RUN_STATES
 # only in BATCH mode.
 TRANSITIONS = {
     "REQUESTED": {"SNAPSHOT_FROZEN", "FAILED", "CANCELLED"},
-    "SNAPSHOT_FROZEN": {"RUNNING", "NEEDS_APPROVAL", "FAILED", "CANCELLED"},
-    "NEEDS_APPROVAL": {"RUNNING", "FAILED", "CANCELLED"},
+    "SNAPSHOT_FROZEN": {"RUNNING", "NEEDS_APPROVAL", "PHASE_A_RUNNING", "FAILED", "CANCELLED"},
+    "NEEDS_APPROVAL": {"RUNNING", "PHASE_A_RUNNING", "FAILED", "CANCELLED"},
     "AWAITING_COST_APPROVAL": {"RUNNING", "FAILED", "CANCELLED"},
     "RUNNING": {"AWAITING_BATCHES", "NEEDS_APPROVAL", "COLLECTING", "CLOSED", "FAILED", "CANCELLED"},
-    "AWAITING_BATCHES": {"COLLECTING", "FAILED", "CANCELLED"},
+    "AWAITING_BATCHES": {"COLLECTING", "PHASE_B_RUNNING", "FAILED", "CANCELLED"},
     "COLLECTING": {"AWAITING_BATCHES", "CLOSED", "FAILED", "CANCELLED"},
+    # a COMPLETE run (DT.9.2): SNAPSHOT_FROZEN -> [NEEDS_APPROVAL] -> PHASE_A_RUNNING -> [AWAITING_BATCHES]
+    # -> PHASE_B_RUNNING -> CLOSED; NEEDS_APPROVAL again if the counted tokens exceed what was approved
+    "PHASE_A_RUNNING": {"NEEDS_APPROVAL", "AWAITING_BATCHES", "PHASE_B_RUNNING", "FAILED", "CANCELLED"},
+    "PHASE_B_RUNNING": {"AWAITING_BATCHES", "CLOSED", "FAILED", "CANCELLED"},
     "CLOSED": set(), "FAILED": set(), "CANCELLED": set(),
 }
 
@@ -94,42 +98,22 @@ def new_requests(store) -> list[dict]:
     return sorted(rows, key=lambda r: r["inserted_at"])
 
 
-def complete_to_enrich(store) -> list[dict]:
-    """COMPLETE runs (DT.9.4) whose capture closed and whose batch has no enrichment yet: the second phase to
-    start, with the request's model mode. One dict per batch: capture_batch_id, llm_mode, requested_by,
-    request_id."""
-    rows = store.select("pipeline_run")
-    states = current_states(rows)
-    enriched = {r["capture_batch_id"] for r in rows if r["run_type"] == "ENRICH"}
-    first: dict[str, dict] = {}
-    for r in rows:
-        if r["run_id"] not in first or r["inserted_at"] < first[r["run_id"]]["inserted_at"]:
-            first[r["run_id"]] = r
-    out = []
-    for rid, cur in states.items():
-        if cur["run_type"] != "CAPTURE" or cur["state"] != "CLOSED" or cur["capture_batch_id"] in enriched:
-            continue
-        req = json.loads(first[rid].get("request_json") or "{}")
-        if req.get("complete_llm_mode"):
-            out.append({"capture_batch_id": cur["capture_batch_id"], "llm_mode": req["complete_llm_mode"],
-                        "requested_by": cur["requested_by"], "request_id": req.get("request_id"),
-                        "inserted_at": cur["inserted_at"]})
-    return sorted(out, key=lambda r: r["inserted_at"])
-
-
 def to_continue(store) -> list[dict]:
     """The runs the orchestrator continues by itself (DT.9.1, DT.9.4), oldest first: waiting in NEEDS_APPROVAL
-    with an approval written in Intelek since it stopped (biz_run_approval; resume checks it is enough), or
-    waiting for the model's batches (AWAITING_BATCHES)."""
-    states = current_states(store.select("pipeline_run"))
+    with an approval written in Intelek since it stopped (biz_run_approval; resume checks it is enough),
+    waiting for the model's batches (AWAITING_BATCHES), or a COMPLETE run in one of its phases. The capture
+    and enrichment of a COMPLETE run (parent_run_id) are left to it."""
+    rows = store.select("pipeline_run")
+    states = current_states(rows)
+    children = {r["run_id"] for r in rows if json.loads(r.get("request_json") or "{}").get("parent_run_id")}
     last_approval: dict[str, object] = {}
     for a in store.select("biz_run_approval"):
         if a["run_id"] not in last_approval or a["inserted_at"] > last_approval[a["run_id"]]:
             last_approval[a["run_id"]] = a["inserted_at"]
-    out = [r for r in states.values()
-           if r["state"] == "AWAITING_BATCHES"
+    out = [r for r in states.values() if r["run_id"] not in children and (
+           r["state"] in ("AWAITING_BATCHES", "PHASE_A_RUNNING", "PHASE_B_RUNNING")
            or (r["state"] == "NEEDS_APPROVAL" and r["run_id"] in last_approval
-               and last_approval[r["run_id"]] >= r["inserted_at"])]
+               and last_approval[r["run_id"]] >= r["inserted_at"]))]
     return sorted(out, key=lambda r: r["inserted_at"])
 
 
