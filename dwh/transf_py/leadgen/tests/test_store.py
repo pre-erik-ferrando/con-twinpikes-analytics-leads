@@ -15,7 +15,7 @@ class FakeClient:
         self.queries.append((sql, parameters))
 
         class R:
-            result_rows = []
+            result_rows = [[7]] if "max(pk_row)" in sql else []     # the table's last row number
         return R()
 
 
@@ -25,8 +25,17 @@ def test_insert_uses_physical_names_and_leaves_server_defaults_out():
                                                        "updated_by": "seed"}])
     table, data, cols = c.inserts[0]
     assert table == "fld_bizlgn.biz_cfg_rating_band"
-    assert cols == ["pk_country", "pk_rating", "val_min_score", "updated_by"]       # active, inserted_at: server
-    assert data == [[None, "HOT", 30, "seed"]]
+    assert cols == ["pk_row", "pk_country", "pk_rating", "val_min_score", "updated_by"]   # active, inserted_at: server
+    assert data == [[8, None, "HOT", 30, "seed"]]                                    # pk_row: max + 1
+
+
+def test_every_row_gets_a_new_number_even_a_copied_one():
+    c = FakeClient()
+    ClickHouseStore(c).insert("biz_cfg_rating_band", [
+        {"row": 3, "country": None, "rating": "HOT", "min_score": 30, "active": 0, "updated_by": "x"},
+        {"country": None, "rating": "WARM", "min_score": 20, "updated_by": "x"}])
+    _, data, cols = c.inserts[0]
+    assert [r[cols.index("pk_row")] for r in data] == [8, 9]
 
 
 def test_null_in_a_defaulted_column_becomes_the_default():

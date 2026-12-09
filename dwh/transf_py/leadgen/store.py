@@ -63,6 +63,14 @@ def _prepare(table: ddl.Table, rows: Iterable[dict]) -> list[dict]:
     return out
 
 
+def _number_rows(table: ddl.Table, rows: list[dict], last: int) -> list[dict]:
+    """pk_row of the tables Intelek edits: max + 1 for each row, as Intelek does. Always a new number, also
+    for a row copied from a select (a deactivation), so a number is never reused."""
+    if "row" not in table.names:
+        return rows
+    return [{**r, "row": last + i} for i, r in enumerate(rows, 1)]
+
+
 def _stringify(v):
     if v is None or isinstance(v, str):
         return v
@@ -102,7 +110,8 @@ class MemoryStore:
         if not rows:
             return
         t = ddl.ALL_TABLES[table]
-        prepared = _prepare(t, rows)
+        last = max((r.get("row") or 0 for r in self.tables.get(table, [])), default=0)
+        prepared = _prepare(t, _number_rows(t, rows, last))
         stamp = self._stamp()
         for r in prepared:
             if "inserted_at" in t.names and r.get("inserted_at") is None:
@@ -186,6 +195,8 @@ class ClickHouseStore:
         if not rows:
             return
         t = ddl.ALL_TABLES[table]
+        if "row" in t.names:
+            rows = _number_rows(t, rows, int(self.client.query(f"SELECT max(pk_row) FROM {t.fqn}").result_rows[0][0]))
         prepared = _prepare(t, rows)
         names = list(prepared[0])
         landing = t.db == ddl.DB["landing"]

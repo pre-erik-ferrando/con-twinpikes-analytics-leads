@@ -1,7 +1,7 @@
 """Table contracts: every table the engine or Intelek writes, in one place.
 
 - Configuration tables biz_cfg_* (Annex A of the definition + the review's changes).
-- Tables Intelek writes: biz_lead_validation, biz_run_approval, biz_suppression_request, biz_run_request.
+- Tables Intelek writes: biz_lead_validation, biz_run_approval, biz_suppression_request.
 - landing (raw, as received), ops (run control) and the engine's outputs (<step>_out, in biz).
 
 dbt never creates these: a model would drop+create them and lose what was written. `leadgen.py init`
@@ -10,6 +10,8 @@ runs `all_ddl()` (CREATE ... IF NOT EXISTS, idempotent) before every run; dbt de
 Column names: the code uses LOGICAL names everywhere. Tables Intelek reads or writes (style_a=True)
 have PHYSICAL names in "style A" (DT.1.1.3): natural key -> pk_, text -> des_, money -> imp_, the rest
 -> val_; inserted_at and updated_by unchanged. `physical()` derives them; store.py translates.
+Every table Intelek edits starts with `row` (pk_row): a number per inserted row, max + 1, given by Intelek
+and by store.insert. It names the row, not the record: the record is still its natural key.
 """
 from __future__ import annotations
 
@@ -60,7 +62,7 @@ class Table:
         if not self.style_a or name in ("inserted_at", "updated_by"):
             return name
         c = self.col(name)
-        if name in self.key:
+        if name in self.key or name == "row":
             return f"pk_{name}"
         if c.money:
             return f"imp_{name}"
@@ -76,7 +78,7 @@ class Table:
 def _cfg(name: str, cols: list[Col], key: tuple[str, ...], comment: str, country_key: bool = True) -> Table:
     """A configuration table of Annex A. Its key is the annex's: with country first unless the annex leaves
     it out (country_key=False), then country is an ordinary column (nullable, null = every country)."""
-    common = [Col("country", NLC, D.COUNTRIES), *cols,
+    common = [ROW, Col("country", NLC, D.COUNTRIES), *cols,
               Col("active", "UInt8", default="1"), Col("updated_by", "String"),
               Col("inserted_at", TS, default="now64(3)")]
     # the annex puts country first, elsewhere in the key ("country" given in `key`), or leaves it out
@@ -87,6 +89,10 @@ def _cfg(name: str, cols: list[Col], key: tuple[str, ...], comment: str, country
 
 def C(name, type_=NS, domain=None, money=False, default=None):
     return Col(name, type_, domain, money, default)
+
+
+# The row number of the tables Intelek edits (pk_row): max + 1 per inserted row, never reused.
+ROW = Col("row", "UInt32")
 
 
 def E(name, domain: tuple, null: bool = False, default=None):
@@ -181,7 +187,7 @@ CONFIG_TABLES: dict[str, Table] = {t.name: t for t in [
 _PART = "(ifNull(country, ''), toYYYYMM(inserted_at))"
 WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
     Table(DB["biz"], "biz_lead_validation", [
-        C("business_id", "UInt64"), C("profile", LC, D.PROFILES), C("country", LC, D.COUNTRIES), C("run_id", "String"),
+        ROW, C("business_id", "UInt64"), C("profile", LC, D.PROFILES), C("country", LC, D.COUNTRIES), C("run_id", "String"),
         C("capture_batch_id"), E("decision", D.VALIDATION_DECISIONS),
         C("exclusion_reason", NS, D.VALIDATION_REASONS), C("subsidiary_code"), C("customer_code"),
         C("duplicate_of", "Nullable(UInt64)"), C("comment"), C("approval_scope", NLC, D.APPROVAL_SCOPES),
@@ -189,23 +195,15 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         key=("business_id", "profile"), order_by=("country", "business_id"), style_a=True,
         comment="Sales Ops decision per lead; current = argMax by (inserted_at, reviewed_by)"),
     Table(DB["biz"], "biz_run_approval", [
-        C("run_id", "String"), E("approval_type", D.APPROVAL_TYPES),
+        ROW, C("run_id", "String"), E("approval_type", D.APPROVAL_TYPES),
         C("approved_amount_usd", "Nullable(Decimal(10, 2))", money=True), C("comment"), C("approved_by", "String"),
         C("inserted_at", TS, default="now64(3)")],
         key=("run_id", "approval_type"), order_by=("run_id",), style_a=True,
         comment="Cost approval or stale customer extract approval"),
     Table(DB["biz"], "biz_suppression_request", [
-        C("business_id", "Nullable(UInt64)"), C("place_id"), C("phone"), C("domain"), C("reason", "String"),
+        ROW, C("business_id", "Nullable(UInt64)"), C("place_id"), C("phone"), C("domain"), C("reason", "String"),
         C("requested_by", "String"), C("inserted_at", TS, default="now64(3)")],
         key=(), order_by=("inserted_at",), style_a=True, comment="Businesses that must not be shown again"),
-    Table(DB["biz"], "biz_run_request", [
-        C("request_id", "UUID", default="generateUUIDv4()"), E("run_type", D.RUN_TYPES), C("country", LC, D.COUNTRIES), PROFILE,
-        C("capture_batch_id"), C("search_terms", "Array(String)", default="[]"),
-        C("area_ids", "Array(String)", default="[]"), C("max_places_per_search", "UInt16", default="0"),
-        C("subdivide", "UInt8", default="0"), E("llm_mode", D.LLM_MODES), C("max_leads", "Nullable(UInt32)"),
-        C("requested_by", "String"), C("inserted_at", TS, default="now64(3)")],
-        key=("request_id",), order_by=("inserted_at",), style_a=True,
-        comment="Run requests, only used if Intelek cannot call the orchestrator"),
 ]}
 
 # --------------------------------------------------------------------------- landing (as received)

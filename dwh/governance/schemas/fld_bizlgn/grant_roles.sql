@@ -6,7 +6,6 @@ GRANT r_fld_bizlgn_read_all TO <usr_intelek>;
 GRANT INSERT ON fld_bizlgn.biz_lead_validation TO <usr_intelek>;
 GRANT INSERT ON fld_bizlgn.biz_run_approval TO <usr_intelek>;
 GRANT INSERT ON fld_bizlgn.biz_suppression_request TO <usr_intelek>;
-GRANT INSERT ON fld_bizlgn.biz_run_request TO <usr_intelek>;
 -- Configuration edited from Intelek: insert-only, a "delete" is a new row with val_active = 0.
 -- One line per table if the instance does not support wildcard table grants (ClickHouse >= 24.x does).
 GRANT INSERT ON fld_bizlgn.biz_cfg_* TO <usr_intelek>;

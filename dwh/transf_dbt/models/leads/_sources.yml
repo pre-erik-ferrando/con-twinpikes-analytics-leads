@@ -392,6 +392,7 @@ sources:
       - name: biz_cfg_profile
         description: "Lead profiles; only active ones can be launched"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_profile_code
           - name: des_label
@@ -402,6 +403,7 @@ sources:
       - name: biz_cfg_search_term
         description: "Search terms per country, language and profile (tab Profiles & keywords)"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_language
           - name: pk_profile
@@ -415,6 +417,7 @@ sources:
       - name: biz_cfg_search_area
         description: "Search areas: hierarchy, actor fields and official code (tab Admin divisions)"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_area_id
           - name: des_parent_area_id
@@ -432,6 +435,7 @@ sources:
       - name: biz_cfg_category_rule
         description: "Google categories: INCLUDE, EXCLUDE, CONDITIONAL"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_language
           - name: pk_profile
@@ -445,6 +449,7 @@ sources:
       - name: biz_cfg_title_rule
         description: "Exclusions by name (tab Name exclusions)"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_profile
           - name: des_pattern
@@ -459,6 +464,7 @@ sources:
       - name: biz_cfg_pool_signal
         description: "Stems that signal a pool business (tab Pool words)"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_language
           - name: pk_profile
@@ -469,6 +475,7 @@ sources:
       - name: biz_cfg_brand
         description: "Competitor brands (groups 1-3) and Fluidra brands (tab Brands)"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_brand
           - name: des_owner
@@ -482,6 +489,7 @@ sources:
       - name: biz_cfg_shared_domain
         description: "Social networks, site builders, directories, marketplaces, email providers"
         columns:
+          - name: pk_row
           - name: des_country
           - name: pk_domain
           - name: des_kind
@@ -491,6 +499,7 @@ sources:
       - name: biz_cfg_name_stopword
         description: "Generic sector words that do not make a name distinctive"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_language
           - name: pk_word
@@ -500,6 +509,7 @@ sources:
       - name: biz_cfg_page_priority
         description: "URL path fragments crawled first"
         columns:
+          - name: pk_row
           - name: des_country
           - name: pk_pattern
           - name: val_priority
@@ -509,6 +519,7 @@ sources:
       - name: biz_cfg_matching_rule
         description: "Customer matching signals and thresholds"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_signal
           - name: des_strength
@@ -520,6 +531,7 @@ sources:
       - name: biz_cfg_source_column
         description: "Column mapping of every input file format"
         columns:
+          - name: pk_row
           - name: des_country
           - name: pk_source_system
           - name: des_entity
@@ -535,6 +547,7 @@ sources:
       - name: biz_cfg_strategic_zone
         description: "TWP's quadrant of every subregion (tab Admin divisions, column Zone)"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_admin_level
           - name: pk_admin_code
@@ -549,6 +562,7 @@ sources:
       - name: biz_cfg_scoring_rule
         description: "Points per factor and bucket (tab Scoring)"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_profile
           - name: pk_factor
@@ -562,6 +576,7 @@ sources:
       - name: biz_cfg_rating_band
         description: "Rating thresholds (>=), increasing from COLD to HOT"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_rating
           - name: val_min_score
@@ -571,6 +586,7 @@ sources:
       - name: biz_cfg_validation_reason
         description: "Rejection reasons of the human validation (tab Rejection reasons)"
         columns:
+          - name: pk_row
           - name: des_country
           - name: pk_reason_code
           - name: des_label
@@ -582,6 +598,7 @@ sources:
       - name: biz_cfg_category_of_interest
         description: "Business type -> Salesforce Category of Interest; first matching row wins"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_rule_order
           - name: des_offering
@@ -594,6 +611,7 @@ sources:
       - name: biz_cfg_sales_owner
         description: "Salesforce owner per subregion; subregion_code NULL = country default"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_subregion_code
           - name: des_owner_first_name
@@ -604,6 +622,7 @@ sources:
       - name: biz_cfg_export_column
         description: "Columns of the output files (tab Salesforce and MC export)"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_target
           - name: pk_column_order
@@ -619,6 +638,7 @@ sources:
       - name: biz_cfg_value_map
         description: "Value translations when reading files and exporting"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_map_name
           - name: pk_source_value
@@ -629,6 +649,7 @@ sources:
       - name: biz_cfg_legal_form
         description: "Legal forms removed from names, longest first"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_form_normalized
           - name: val_active
@@ -637,6 +658,7 @@ sources:
       - name: biz_cfg_control_set
         description: "Acceptance control set (DF.12)"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_source
           - name: pk_name
@@ -650,6 +672,7 @@ sources:
       - name: biz_cfg_run_parameter
         description: "Spending caps, crawl limits, model and other technical parameters (Annex B.22)"
         columns:
+          - name: pk_row
           - name: pk_country
           - name: pk_parameter
           - name: des_value
@@ -662,6 +685,7 @@ sources:
       - name: biz_lead_validation
         description: "Sales Ops decision per lead; current = argMax by (inserted_at, reviewed_by)"
         columns:
+          - name: pk_row
           - name: pk_business_id
           - name: pk_profile
           - name: des_country
@@ -680,6 +704,7 @@ sources:
       - name: biz_run_approval
         description: "Cost approval or stale customer extract approval"
         columns:
+          - name: pk_row
           - name: pk_run_id
           - name: pk_approval_type
           - name: imp_approved_amount_usd
@@ -689,26 +714,11 @@ sources:
       - name: biz_suppression_request
         description: "Businesses that must not be shown again"
         columns:
+          - name: pk_row
           - name: val_business_id
           - name: des_place_id
           - name: des_phone
           - name: des_domain
           - name: des_reason
-          - name: des_requested_by
-          - name: inserted_at
-      - name: biz_run_request
-        description: "Run requests, only used if Intelek cannot call the orchestrator"
-        columns:
-          - name: pk_request_id
-          - name: des_run_type
-          - name: des_country
-          - name: des_profile
-          - name: des_capture_batch_id
-          - name: des_search_terms
-          - name: des_area_ids
-          - name: val_max_places_per_search
-          - name: val_subdivide
-          - name: des_llm_mode
-          - name: val_max_leads
           - name: des_requested_by
           - name: inserted_at

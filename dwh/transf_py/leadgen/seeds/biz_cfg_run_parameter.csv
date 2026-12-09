@@ -7,7 +7,6 @@ country,parameter,value,value_type,unit,notes
 ,default_max_places_per_search,50,INT,,default of the launch form
 ,customer_extract_max_age_days,7,INT,days,[PROPUESTA] definition v3.3 DT.5: block above 7 unless approved
 ,customer_test_name_patterns,"test,prueba,dummy,xxx",LIST,,
-,run_request_poll_interval_s,60,INT,s,only with biz_run_request
 ,html_retention_days,365,INT,days,
 ,llm_response_retention_days,365,INT,days,
 ,sweep_max_passes,3,INT,,
