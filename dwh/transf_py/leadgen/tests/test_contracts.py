@@ -67,16 +67,9 @@ def test_seed_never_overwrites_an_intelek_edit():
 # --------------------------------------------------------------------------- DDL
 def test_style_a_physical_names():
     t = ddl.CONFIG_TABLES["biz_cfg_search_term"]
-    assert [t.physical(c) for c in ("row", "country", "language", "term", "priority", "active", "notes", "updated_by",
-                                    "inserted_at")] == ["pk_row", "des_country", "des_language", "des_term",
-                                                        "val_priority", "val_active", "des_notes", "updated_by",
-                                                        "inserted_at"]
-
-
-def test_pk_row_is_the_only_pk_of_the_editable_tables():
-    for t in {**ddl.CONFIG_TABLES, **ddl.WRITEBACK_TABLES}.values():
-        assert t.names[0] == "row"
-        assert [t.physical(c) for c in t.names if t.physical(c).startswith("pk_")] == ["pk_row"], t.name
+    assert [t.physical(c) for c in ("country", "language", "term", "priority", "active", "notes", "updated_by",
+                                    "inserted_at")] == ["pk_country", "pk_language", "pk_term", "val_priority",
+                                                        "val_active", "des_notes", "updated_by", "inserted_at"]
     assert ddl.CONFIG_TABLES["biz_cfg_strategic_zone"].physical("market_eur") == "imp_market_eur"
 
 
@@ -106,3 +99,9 @@ def test_dbt_sources_are_generated_from_the_ddl():
     path = Path(__file__).resolve().parents[3] / "transf_dbt" / "models" / "leads" / "_sources.yml"
     assert path.read_text(encoding="utf-8") == ddl.sources_yml(), (
         "regenerate: cd dwh/transf_py && python -m leadgen.ddl > ../transf_dbt/models/leads/_sources.yml")
+
+
+def test_pk_row_is_the_primary_key_of_the_editable_tables():
+    for t in {**ddl.CONFIG_TABLES, **ddl.WRITEBACK_TABLES}.values():
+        assert t.names[0] == "row" and t.order_by == ("row",), t.name
+        assert "GROUP BY src.pk_row" in ddl.current_view_sql(t), t.name

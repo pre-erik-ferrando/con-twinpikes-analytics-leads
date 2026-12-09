@@ -19,8 +19,8 @@ SELECT
     argMax(v.capture_batch_id, (v.inserted_at, v.reviewed_by))    AS capture_batch_id
 FROM (
     SELECT
-        coalesce(al.surviving_id, src.val_business_id)             AS business_id,
-        src.des_profile                                            AS profile,
+        coalesce(al.surviving_id, src.pk_business_id)             AS business_id,
+        src.pk_profile                                            AS profile,
         src.des_country                                           AS country,
         toString(src.des_decision)                                          AS decision,
         src.des_exclusion_reason                                  AS exclusion_reason,
@@ -32,7 +32,7 @@ FROM (
         src.des_reviewed_by                                       AS reviewed_by,
         src.inserted_at                                           AS inserted_at
     FROM {{ source('writeback', 'biz_lead_validation') }} AS src
-    LEFT JOIN {{ ref('lgn_d_business_alias') }} AS al ON al.old_id = src.val_business_id
+    LEFT JOIN {{ ref('lgn_d_business_alias') }} AS al ON al.old_id = src.pk_business_id
     WHERE NOT (isNotNull(al.surviving_id) AND toString(src.des_decision) = 'EXCLUDED'
                AND ifNull(src.des_exclusion_reason, '') = 'DUPLICATE')
 ) AS v

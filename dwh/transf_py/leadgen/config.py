@@ -21,12 +21,13 @@ class ConfigError(Exception):
 
 
 def latest_by_key(rows: list[dict], key: tuple[str, ...], snapshot_at: datetime | None = None) -> list[dict]:
-    """argMax by (inserted_at, updated_by) per natural key, then active = 1 only."""
+    """argMax by (inserted_at, updated_by) per record, then active = 1 only. A record is its pk_row (`row`);
+    rows without one (built in tests) fall back to the natural key."""
     best: dict[tuple, dict] = {}
     for r in rows:
         if snapshot_at is not None and r.get("inserted_at") is not None and r["inserted_at"] > snapshot_at:
             continue
-        k = tuple(r.get(c) for c in key)
+        k = ("row", r["row"]) if r.get("row") is not None else tuple(r.get(c) for c in key)
         cur = best.get(k)
         if cur is None or (r.get("inserted_at"), r.get("updated_by") or "") > (cur.get("inserted_at"),
                                                                                 cur.get("updated_by") or ""):

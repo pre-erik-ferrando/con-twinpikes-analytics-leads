@@ -8,11 +8,13 @@ dbt never creates these: a model would drop+create them and lose what was writte
 runs `all_ddl()` (CREATE ... IF NOT EXISTS, idempotent) before every run; dbt declares them as sources.
 
 Column names: the code uses LOGICAL names everywhere. Tables Intelek reads or writes (style_a=True)
-have PHYSICAL names in "style A" (DT.1.1.3): text -> des_, money -> imp_, the rest -> val_; inserted_at and
-updated_by unchanged. `physical()` derives them; store.py translates. The only pk_ is pk_row, the first
-column of every table Intelek edits: a number per inserted row, max + 1, given by Intelek and by
-store.insert. It names the row, not the record: the record is still its natural key (`key`), whose
-columns carry des_/val_ like any other.
+have PHYSICAL names in "style A" (DT.1.1.3): natural key -> pk_, text -> des_, money -> imp_, the rest
+-> val_; inserted_at and updated_by unchanged. `physical()` derives them; store.py translates.
+Every table Intelek edits starts with `row` (pk_row), its primary key: one number per record, max + 1 when the
+record is created (by Intelek, or by store.insert), the same number on every later row of that record (an
+edit, a deactivation). Tables are ordered by it and the current row of a record is the latest per pk_row.
+The natural key (`key`) still names what a record is about; store.insert gives a row of an existing
+natural key that record's pk_row.
 """
 from __future__ import annotations
 
@@ -45,7 +47,7 @@ class Table:
     db: str
     name: str
     columns: list[Col]
-    key: tuple[str, ...] = ()         # natural key (argMax resolution for config)
+    key: tuple[str, ...] = ()         # natural key (argMax resolution for config, pk_ in style A)
     order_by: tuple[str, ...] = ()
     partition_by: str | None = None
     style_a: bool = False
@@ -63,8 +65,8 @@ class Table:
         if not self.style_a or name in ("inserted_at", "updated_by"):
             return name
         c = self.col(name)
-        if name == "row":
-            return "pk_row"
+        if name in self.key or name == "row":
+            return f"pk_{name}"
         if c.money:
             return f"imp_{name}"
         if ("String" in c.type or "Enum" in c.type) and "Array" not in c.type or c.type.startswith("Array(String"):
@@ -84,7 +86,7 @@ def _cfg(name: str, cols: list[Col], key: tuple[str, ...], comment: str, country
               Col("inserted_at", TS, default="now64(3)")]
     # the annex puts country first, elsewhere in the key ("country" given in `key`), or leaves it out
     full_key = tuple(key) if "country" in key or not country_key else ("country", *key)
-    return Table(DB["biz"], name, common, key=full_key, order_by=full_key, style_a=True, scoped=True,
+    return Table(DB["biz"], name, common, key=full_key, order_by=("row",), style_a=True, scoped=True,
                  comment=comment)
 
 
@@ -92,7 +94,7 @@ def C(name, type_=NS, domain=None, money=False, default=None):
     return Col(name, type_, domain, money, default)
 
 
-# The row number of the tables Intelek edits (pk_row): max + 1 per inserted row, never reused.
+# The primary key of the tables Intelek edits (pk_row): one number per record, max + 1 when it is created.
 ROW = Col("row", "UInt32")
 
 
@@ -193,18 +195,18 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         C("exclusion_reason", NS, D.VALIDATION_REASONS), C("subsidiary_code"), C("customer_code"),
         C("duplicate_of", "Nullable(UInt64)"), C("comment"), C("approval_scope", NLC, D.APPROVAL_SCOPES),
         C("active_filter"), C("reviewed_by", "String"), C("inserted_at", TS, default="now64(3)")],
-        key=("business_id", "profile"), order_by=("country", "business_id"), style_a=True,
+        key=("business_id", "profile"), order_by=("row",), style_a=True,
         comment="Sales Ops decision per lead; current = argMax by (inserted_at, reviewed_by)"),
     Table(DB["biz"], "biz_run_approval", [
         ROW, C("run_id", "String"), E("approval_type", D.APPROVAL_TYPES),
         C("approved_amount_usd", "Nullable(Decimal(10, 2))", money=True), C("comment"), C("approved_by", "String"),
         C("inserted_at", TS, default="now64(3)")],
-        key=("run_id", "approval_type"), order_by=("run_id",), style_a=True,
+        key=("run_id", "approval_type"), order_by=("row",), style_a=True,
         comment="Cost approval or stale customer extract approval"),
     Table(DB["biz"], "biz_suppression_request", [
         ROW, C("business_id", "Nullable(UInt64)"), C("place_id"), C("phone"), C("domain"), C("reason", "String"),
         C("requested_by", "String"), C("inserted_at", TS, default="now64(3)")],
-        key=(), order_by=("inserted_at",), style_a=True, comment="Businesses that must not be shown again"),
+        key=(), order_by=("row",), style_a=True, comment="Businesses that must not be shown again"),
 ]}
 
 # --------------------------------------------------------------------------- landing (as received)
@@ -396,22 +398,18 @@ def create_table_sql(t: Table) -> str:
 
 
 def current_view_sql(t: Table) -> str:
-    """biz_<name>_current: the current row of each key (DT.1, DT.2.1), what Intelek reads. For biz_cfg_*, only
-    the rows with active = 1; for the tables Intelek writes, the latest per key, ties broken by its author
-    column (reviewed_by, approved_by…). A table without a key (biz_suppression_request) has every row current."""
-    if not t.key:
-        return f"CREATE OR REPLACE VIEW {t.db}.{t.name}_current AS\nSELECT * FROM {t.fqn}"
+    """biz_<name>_current: the current row of each record (pk_row; DT.1, DT.2.1), what Intelek reads: the latest
+    row, ties broken by its author column (updated_by, reviewed_by…); for biz_cfg_*, only if active = 1."""
     # Columns qualified with `src.`: an alias equal to a column name inside an aggregate
     # (argMax(x, …) AS x) is a cyclic alias for ClickHouse.
     by = "updated_by" if "updated_by" in t.names else next(c for c in t.names if c.endswith("_by"))
-    key = [f"src.{t.physical(k)} AS {t.physical(k)}" for k in t.key]
     order = f"(src.inserted_at, src.{t.physical(by)})"
     others = [f"    argMax(src.{t.physical(c)}, {order}) AS {t.physical(c)}" for c in t.names
-              if c not in t.key and c != "inserted_at"]
-    return (f"CREATE OR REPLACE VIEW {t.db}.{t.name}_current AS\nSELECT\n    "
-            + ",\n    ".join(key) + ",\n" + ",\n".join(others)
+              if c not in ("row", "inserted_at")]
+    return (f"CREATE OR REPLACE VIEW {t.db}.{t.name}_current AS\nSELECT\n    src.pk_row AS pk_row,\n"
+            + ",\n".join(others)
             + ",\n    max(src.inserted_at) AS inserted_at\n"
-            f"FROM {t.fqn} AS src\nGROUP BY {', '.join('src.' + t.physical(k) for k in t.key)}"
+            f"FROM {t.fqn} AS src\nGROUP BY src.pk_row"
             + (f"\nHAVING {t.physical('active')} = 1" if "active" in t.names else ""))
 
 

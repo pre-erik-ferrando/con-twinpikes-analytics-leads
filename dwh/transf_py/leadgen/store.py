@@ -63,12 +63,26 @@ def _prepare(table: ddl.Table, rows: Iterable[dict]) -> list[dict]:
     return out
 
 
-def _number_rows(table: ddl.Table, rows: list[dict], last: int) -> list[dict]:
-    """pk_row of the tables Intelek edits: max + 1 for each row, as Intelek does. Always a new number, also
-    for a row copied from a select (a deactivation), so a number is never reused."""
+def _number_rows(table: ddl.Table, rows: list[dict], last: int, known: dict[tuple, int]) -> list[dict]:
+    """pk_row, the primary key of the tables Intelek edits: a row that brings one (copied from a select) keeps
+    it; else the pk_row of its natural key if the record exists (`known`: natural key -> pk_row); else a new
+    record, max + 1, as Intelek does. A table without a natural key gets a new record per row."""
     if "row" not in table.names:
         return rows
-    return [{**r, "row": last + i} for i, r in enumerate(rows, 1)]
+    known, out = dict(known), []
+    for r in rows:
+        nk = tuple(r.get(k) for k in table.key)
+        if r.get("row") is not None:
+            row = r["row"]
+        elif table.key and nk in known:
+            row = known[nk]
+        else:
+            last += 1
+            row = last
+        if table.key:
+            known[nk] = row
+        out.append({**r, "row": row})
+    return out
 
 
 def _stringify(v):
@@ -110,8 +124,10 @@ class MemoryStore:
         if not rows:
             return
         t = ddl.ALL_TABLES[table]
-        last = max((r.get("row") or 0 for r in self.tables.get(table, [])), default=0)
-        prepared = _prepare(t, _number_rows(t, rows, last))
+        have = sorted(self.tables.get(table, []), key=lambda r: r.get("inserted_at") or 0)
+        last = max((r.get("row") or 0 for r in have), default=0)
+        known = {tuple(r.get(k) for k in t.key): r.get("row") for r in have if r.get("row") is not None}
+        prepared = _prepare(t, _number_rows(t, rows, last, known))
         stamp = self._stamp()
         for r in prepared:
             if "inserted_at" in t.names and r.get("inserted_at") is None:
@@ -196,7 +212,13 @@ class ClickHouseStore:
             return
         t = ddl.ALL_TABLES[table]
         if "row" in t.names:
-            rows = _number_rows(t, rows, int(self.client.query(f"SELECT max(pk_row) FROM {t.fqn}").result_rows[0][0]))
+            last = int(self.client.query(f"SELECT max(pk_row) FROM {t.fqn}").result_rows[0][0])
+            known = {}
+            if t.key:
+                keys = ", ".join(t.physical(k) for k in t.key)
+                res = self.client.query(f"SELECT {keys}, argMax(pk_row, inserted_at) FROM {t.fqn} GROUP BY {keys}")
+                known = {tuple(r[:-1]): r[-1] for r in res.result_rows}
+            rows = _number_rows(t, rows, last, known)
         prepared = _prepare(t, rows)
         names = list(prepared[0])
         landing = t.db == ddl.DB["landing"]
