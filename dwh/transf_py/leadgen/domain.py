@@ -91,6 +91,9 @@ SF_REASONS = ("BUSINESS_CLOSED", "NO_POOL_EQUIPMENT", "ALREADY_CUSTOMER")
 
 # --- Runs (review, DT.9) -----------------------------------------------------------------------
 RUN_TYPES = ("CAPTURE", "ENRICH", "REPROCESS_RULES", "SCORE_ONLY", "CUSTOMER_REMATCH", "IMPORT_LIST", "EXPORT")
+# What Intelek can request in biz_run_request (Annex A). COMPLETE is the whole run of DT.9.4: a capture and,
+# when it closes, the enrichment of its batch.
+REQUEST_RUN_TYPES = ("COMPLETE", "REPROCESS_RULES", "SCORE_ONLY")
 RUN_STATES = ("REQUESTED", "SNAPSHOT_FROZEN", "NEEDS_APPROVAL", "RUNNING", "AWAITING_BATCHES",
               "COLLECTING", "CLOSED", "FAILED", "CANCELLED",
               "AWAITING_COST_APPROVAL")         # the former name of NEEDS_APPROVAL, in runs before 2026-12-02

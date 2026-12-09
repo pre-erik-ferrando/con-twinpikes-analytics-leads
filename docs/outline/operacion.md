@@ -17,10 +17,12 @@ lista). Necesita la VPN y el `.env`.
    Igual en `import-list`.
    Si la captación falla a medias (Apify caído, Ctrl-C), `capture --retry RUN` la repite con la misma
    petición y solo paga las búsquedas que no terminaron: las demás se leen de `gmaps_place`.
-   **De una vez** (DT.9.1): `run --country AT --areas … --terms … [--mode …] [--max-leads N]` capta y, al
-   cerrarse la captación, enriquece su tanda (pasos 1 y 3). Se para donde haga falta una persona o el
-   proveedor (`NEEDS_APPROVAL`, `AWAITING_BATCHES`); `resume RUN`, con el RUN de la captación, sigue
-   desde donde esté hasta el final. Es la tarea que lanza Intelek.
+   **Desde Intelek** (DT.9.1): la petición se escribe en `biz_run_request` (`run_type` COMPLETE, país,
+   perfil, términos, zonas, tope, subdividir, modo del modelo) y `poll`, programado cada
+   `run_request_poll_interval_s`, la lanza: la captación y, al cerrarse, el enriquecimiento de su tanda.
+   `poll` también continúa cada ejecución en `NEEDS_APPROVAL` en cuanto se aprueba en Intelek
+   (`biz_run_approval`) y recoge los lotes del modelo cada `batch_poll_interval_min`. A mano:
+   `complete --country … --areas … --terms …`.
 2. **Categorías nuevas**: revisar `lgn_v_category_pending` y clasificarlas en `biz_cfg_category_rule`;
    cuentan desde la siguiente ejecución (o `reprocess`, gratis).
 3. **Enriquecimiento**: `enrich --capture-batch cb_… [--mode AUTO|BATCH|DIRECT] [--max-leads N]`.

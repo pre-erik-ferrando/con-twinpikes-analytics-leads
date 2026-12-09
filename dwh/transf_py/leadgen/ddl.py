@@ -1,7 +1,7 @@
 """Table contracts: every table the engine or Intelek writes, in one place.
 
 - Configuration tables biz_cfg_* (Annex A of the definition + the review's changes).
-- Tables Intelek writes: biz_lead_validation, biz_run_approval, biz_suppression_request.
+- Tables Intelek writes: biz_lead_validation, biz_run_approval, biz_suppression_request, biz_run_request.
 - landing (raw, as received), ops (run control) and the engine's outputs (<step>_out, in biz).
 
 dbt never creates these: a model would drop+create them and lose what was written. `leadgen.py init`
@@ -207,6 +207,14 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         ROW, C("business_id", "Nullable(UInt64)"), C("place_id"), C("phone"), C("domain"), C("reason", "String"),
         C("requested_by", "String"), C("inserted_at", TS, default="now64(3)")],
         key=(), order_by=("row",), style_a=True, comment="Businesses that must not be shown again"),
+    Table(DB["biz"], "biz_run_request", [
+        ROW, C("request_id", "UUID", default="generateUUIDv4()"), E("run_type", D.REQUEST_RUN_TYPES),
+        C("country", LC, D.COUNTRIES), PROFILE, C("search_terms", "Array(String)", default="[]"),
+        C("area_ids", "Array(String)", default="[]"), C("max_places_per_search", "UInt16", default="0"),
+        C("subdivide", "UInt8", default="0"), E("llm_mode", D.LLM_MODES), C("requested_by", "String"),
+        C("inserted_at", TS, default="now64(3)")],
+        key=("request_id",), order_by=("row",), style_a=True,
+        comment="Run requests from Intelek (DT.9.1, Annex A; + pk_row, + profile of DT.9.1): poll launches each once"),
 ]}
 
 # --------------------------------------------------------------------------- landing (as received)

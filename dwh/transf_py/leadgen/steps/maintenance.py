@@ -66,9 +66,10 @@ def _rematch(ctx, cfg, ids: set[int], match_pass: str) -> dict[int, object]:
     return out
 
 
-def run_reprocess(store, country: str, profile: str, by: str, capture_batch_id: str | None = None
-                  ) -> tuple[RunContext, dict]:
-    ctx, cfg = _start(store, "REPROCESS_RULES", country, profile, by, {"capture_batch_id": capture_batch_id})
+def run_reprocess(store, country: str, profile: str, by: str, capture_batch_id: str | None = None,
+                  request_id: str | None = None) -> tuple[RunContext, dict]:
+    ctx, cfg = _start(store, "REPROCESS_RULES", country, profile, by,
+                      {"capture_batch_id": capture_batch_id, "request_id": request_id})
     pre = precheck(cfg, needs_scoring=True)
     missing = store.missing_views(ENGINE_VIEWS)
     if missing:

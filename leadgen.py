@@ -10,9 +10,6 @@ upload files, everything is launched from here and the results are read in the l
         --sql "SELECT geom, AGS, GEN FROM vg250_krs WHERE GF = 4"   # DE/CH packages -> load-geo input
     python leadgen.py load-customers FILE --country AT --source-system TWP_SHEET_AT --extract-date 2026-11-01
     python leadgen.py precheck --country AT --profile POOL_SPECIALIST --areas AT-501 --terms Poolbau
-    python leadgen.py run --country AT --profile POOL_SPECIALIST --areas AT-501,AT-502 --terms Poolbau,Poolshop \
-        [--mode AUTO|BATCH|DIRECT] [--max-leads N]   # one launch (DT.9.1): capture, then enrich its batch
-    python leadgen.py resume RUN_ID                             # a `run`: goes on from where it waits, to the end
     python leadgen.py capture --country AT --profile POOL_SPECIALIST --areas AT-501,AT-502 --terms Poolbau,Poolshop
     python leadgen.py capture --retry RUN_ID                    # a FAILED capture again, paying only what failed
     python leadgen.py import-list FILE.csv --country AT         # an own list of businesses [PROPUESTA]
@@ -20,6 +17,8 @@ upload files, everything is launched from here and the results are read in the l
     python leadgen.py approve-cost RUN_ID --amount 25          # then: python leadgen.py resume RUN_ID
     python leadgen.py approve-extract RUN_ID                    # a capture without a recent customer extract
     python leadgen.py resume RUN_ID                             # approvals given, or batches finished
+    python leadgen.py complete --country AT --areas AT-501 --terms Poolbau   # COMPLETE run (DT.9.4), as Intelek requests it
+    python leadgen.py poll [--loop]   # biz_run_request rows, COMPLETE runs' 2nd phase, approved runs, batches
     python leadgen.py cancel RUN_ID                             # a run left unfinished: frees its areas / batch
     python leadgen.py review --capture-batch cb_…               # leads To review
     python leadgen.py reject --capture-batch cb_… --business-id N --reason KA_CHAIN
@@ -106,7 +105,7 @@ def _capturer(cfg):
     return ApifyCapturer(os.environ["APIFY_TOKEN"], cfg.param("apify_actor_build") or "")
 
 
-def _start_enrich(st, capture_batch_id, by, mode="AUTO", max_leads=None, reread=False):
+def _start_enrich(st, capture_batch_id, by, mode="AUTO", max_leads=None, reread=False, request_id=None):
     from leadgen.llm import make_provider
     from leadgen.steps.enrich import EnrichRequest, run_enrich
     from leadgen.vat import PublicVatChecker
@@ -115,7 +114,7 @@ def _start_enrich(st, capture_batch_id, by, mode="AUTO", max_leads=None, reread=
         raise ValueError(f"capture batch {capture_batch_id} not found")
     cfg = _cfg(st, b[0]["country"], b[0]["profile"])
     ctx, summary = run_enrich(st, make_provider(cfg), _crawler(cfg),
-                              EnrichRequest(capture_batch_id, by, mode, max_leads, reread),
+                              EnrichRequest(capture_batch_id, by, mode, max_leads, reread, request_id),
                               PublicVatChecker.from_config(cfg), make_provider(cfg, check=True))
     return {**summary, "log": ctx.log}
 
@@ -130,27 +129,124 @@ def _resume_enrich(st, row):
     return {**summary, "log": ctx.log}
 
 
-def _advance(st, run_id) -> list[dict]:
-    """A `run` one step further: the capture if it waits, then its batch's enrichment (started or resumed).
-    Stops where a person or the model's provider has to act (NEEDS_APPROVAL, AWAITING_BATCHES) or at the end."""
-    from leadgen.steps.capture import resume_capture
-    from leadgen.steps.chain import next_action
-    out = []
-    action, row = next_action(st, run_id)
-    if action == "capture":
+def _resume(st, row) -> dict:
+    """One run one step further: a capture or import list after its approval, an enrichment after its approval
+    or while its batches run."""
+    if row["run_type"] in ("CAPTURE", "IMPORT_LIST"):
+        from leadgen.steps.capture import resume_capture
         cfg = _cfg(st, row["country"], row["profile"])
-        ctx, summary = resume_capture(st, _capturer(cfg), run_id)
-        out.append({"step": "capture", **summary, "log": ctx.log})
-        action, row = next_action(st, run_id)
-    if action == "start_enrich":
-        out.append({"step": "enrich", **_start_enrich(st, row["capture_batch_id"], row["requested_by"],
-                                                      row["llm_mode"], row["max_leads"])})
-    elif action == "enrich" and not out:
-        if row["state"] in ("CLOSED", "FAILED", "CANCELLED"):
-            out.append({"step": "enrich", "run_id": row["run_id"], "state": row["state"], "message": row.get("message")})
-        else:
-            out.append({"step": "enrich", **_resume_enrich(st, row)})
-    return out
+        ctx, summary = resume_capture(st, _capturer(cfg), row["run_id"])
+        return {"run_id": ctx.run_id, **summary, "log": ctx.log}
+    return _resume_enrich(st, row)
+
+
+# --------------------------------------------------------------------------- functions Intelek calls
+# Runs are requested in biz_run_request (DT.9.1) and launched by poll(); validation and export act on a batch.
+
+def _who(by):
+    return by or os.environ.get("LEADGEN_USER") or getpass.getuser()
+
+
+def _list(v) -> list[str]:
+    return [x.strip() for x in (v.split(",") if isinstance(v, str) else v) if x and x.strip()]
+
+
+def poll() -> list[dict]:
+    """One pass of the orchestrator (DT.9.1, DT.9.4): new requests, COMPLETE runs' second phase, approved runs and,
+    every batch_poll_interval_min, the model's batches. For Intelek to schedule every run_request_poll_interval_s."""
+    import time
+    load_dotenv(ROOT / ".env")
+    st = store()
+    stamp = ROOT / ".last_batch_poll"
+    every = 60 * float(_cfg(st, None).param("batch_poll_interval_min", 15))
+    try:
+        last = float(stamp.read_text())
+    except (OSError, ValueError):
+        last = 0.0
+    batches = time.time() - last >= every
+    if batches:
+        stamp.write_text(str(time.time()))
+    return poll_once(st, batches)
+
+
+def save_validation(capture_batch: str, by: str | None = None) -> dict:
+    """3. Save of the validation (DT.8.1): every lead of the batch still To review becomes Approved."""
+    from leadgen.steps.maintenance import approve_rest
+    load_dotenv(ROOT / ".env")
+    return {"capture_batch_id": capture_batch, "approved": approve_rest(store(), capture_batch, _who(by))}
+
+
+def export(capture_batch: str, out: str = "exports", by: str | None = None) -> dict:
+    """4. Export of the batch's approved leads: the Salesforce file; they become Published."""
+    from leadgen.steps.export import run_export
+    load_dotenv(ROOT / ".env")
+    ctx, summary = run_export(store(), capture_batch, _who(by), Path(out))
+    return summary
+
+
+def _complete(st, country, profile, areas, terms, by, max_places=None, subdivide=False, llm_mode="AUTO",
+              request_id=None) -> dict:
+    """A COMPLETE run (DT.9.4): its capture now; poll starts the enrichment of its batch when the capture closes."""
+    from leadgen.steps.capture import CaptureRequest, run_capture
+    cr = CaptureRequest(country, profile or "POOL_SPECIALIST", list(areas), list(terms), by, max_places or None,
+                        bool(subdivide), request_id=request_id, complete_llm_mode=llm_mode or "AUTO")
+    ctx, summary = run_capture(st, _capturer(_cfg(st, cr.country, cr.profile)), cr)
+    return {"run_id": ctx.run_id, **summary}
+
+
+def _launch(st, req: dict) -> dict:
+    """A biz_run_request row (DT.9.1, Annex A) launched as its run. A request that fails before its run exists
+    is recorded as a FAILED run with the reason, so it is not launched again."""
+    rid, by, kind = str(req["request_id"]), req["requested_by"], req["run_type"]
+    try:
+        if kind == "COMPLETE":
+            return _complete(st, req["country"], req["profile"], req["area_ids"], req["search_terms"], by,
+                             req["max_places_per_search"], req["subdivide"], req["llm_mode"], rid)
+        if kind == "REPROCESS_RULES":
+            from leadgen.steps.maintenance import run_reprocess
+            ctx, summary = run_reprocess(st, req["country"], req["profile"] or "POOL_SPECIALIST", by,
+                                         request_id=rid)
+            return {"run_id": ctx.run_id, **summary}
+        if kind == "SCORE_ONLY":
+            ctx = RunContext(st, runs.new_id("run"), "SCORE_ONLY", req["country"], req["profile"], by)
+            ctx.set_state("REQUESTED", request={"request_id": rid})
+            ctx.set_state("CLOSED", "the score is computed live with the current configuration (lgn_f2_score): "
+                                    "nothing to recompute")
+            return {"run_id": ctx.run_id, "state": ctx.state}
+        raise ValueError(f"unknown run type {kind}")
+    except Exception as e:
+        if rid not in {str(r["request_id"]) for r in runs.new_requests(st)}:
+            raise                                   # its run exists and says why it failed
+        ctx = RunContext(st, runs.new_id("run"), kind if kind != "COMPLETE" else "CAPTURE", req["country"],
+                         req["profile"], by)
+        ctx.set_state("REQUESTED", request={"request_id": rid})
+        ctx.set_state("FAILED", f"{type(e).__name__}: {e}")
+        raise
+
+
+def poll_once(st, batches: bool = True) -> list[dict]:
+    """What the orchestrator does by itself (DT.9.1, DT.9.4): launches every new request of biz_run_request,
+    starts the second phase (enrichment) of every COMPLETE run whose capture closed, continues every run
+    approved in Intelek and, with `batches`, collects the model's batches."""
+    done = []
+    todo = [("request", r) for r in runs.new_requests(st)]
+    todo += [("phase_b", r) for r in runs.complete_to_enrich(st)]
+    todo += [("continue", r) for r in runs.to_continue(st) if batches or r["state"] != "AWAITING_BATCHES"]
+    for kind, row in todo:
+        key = ({"request_id": str(row["request_id"])} if kind == "request" else
+               {"capture_batch_id": row["capture_batch_id"]} if kind == "phase_b" else {"run_id": row["run_id"]})
+        try:
+            if kind == "request":
+                r = _launch(st, row)
+            elif kind == "phase_b":
+                r = _start_enrich(st, row["capture_batch_id"], row["requested_by"], row["llm_mode"],
+                                  request_id=row["request_id"])
+            else:
+                r = _resume(st, row)
+            done.append({**key, "state": r.get("state"), "message": r.get("message")})
+        except Exception as e:            # one failing (it is left FAILED) does not stop the others
+            done.append({**key, "error": f"{type(e).__name__}: {e}"})
+    return done
 
 
 def cmd(ns) -> int:
@@ -213,18 +309,9 @@ def cmd(ns) -> int:
                                 "`python leadgen.py dbt`")
         show({"blocking": res.blocking, "warnings": res.warnings})
         return 1 if res.blocking else 0
-    if c == "run":
-        from leadgen.steps.capture import CaptureRequest, run_capture
-        req = CaptureRequest(ns.country, ns.profile, ns.areas.split(","), ns.terms.split(","), user(ns),
-                             ns.max_places, ns.subdivide, approve_stale_extract=ns.approve_stale_extract,
-                             approve_cost_usd=ns.approve_cost,
-                             then_enrich={"llm_mode": ns.mode, "max_leads": ns.max_leads})
-        ctx, summary = run_capture(st, _capturer(_cfg(st, req.country, req.profile)), req)
-        steps = [{"step": "capture", **summary, "log": ctx.log}]
-        if ctx.state == "CLOSED":
-            steps += _advance(st, ctx.run_id)
-        show({"run_id": ctx.run_id, "steps": steps,
-              "next": f"python leadgen.py resume {ctx.run_id}  (after an approval, or while the model's batches run)"})
+    if c == "complete":
+        show(_complete(st, ns.country, ns.profile, _list(ns.areas), _list(ns.terms), user(ns), ns.max_places,
+                       ns.subdivide, ns.mode))
         return 0
     if c in ("capture", "import-list"):
         from leadgen.steps.capture import CaptureRequest, run_capture, run_import_list
@@ -236,7 +323,7 @@ def cmd(ns) -> int:
         elif c == "capture":
             if not (ns.country and ns.areas and ns.terms):
                 raise ValueError("capture needs --country, --areas and --terms (or --retry RUN_ID)")
-            req = CaptureRequest(ns.country, ns.profile, ns.areas.split(","), ns.terms.split(","), user(ns),
+            req = CaptureRequest(ns.country, ns.profile, _list(ns.areas), _list(ns.terms), user(ns),
                                  ns.max_places, ns.subdivide, approve_stale_extract=ns.approve_stale_extract,
                                  approve_cost_usd=ns.approve_cost)
         cfg = _cfg(st, req.country if c == "capture" else ns.country, req.profile if c == "capture" else ns.profile)
@@ -255,21 +342,25 @@ def cmd(ns) -> int:
         if not rows:
             print(f"run {ns.run_id} not found", file=sys.stderr)
             return 2
-        from leadgen.steps.chain import next_action
-        if next_action(st, ns.run_id)[0] != "single":            # a `run`: capture, then enrich
-            show({"run_id": ns.run_id, "steps": _advance(st, ns.run_id)})
-            return 0
-        if rows[0]["run_type"] in ("CAPTURE", "IMPORT_LIST"):     # waiting in NEEDS_APPROVAL
-            from leadgen.steps.capture import resume_capture
-            cfg = _cfg(st, rows[0]["country"], rows[0]["profile"])
-            ctx, summary = resume_capture(st, _capturer(cfg), ns.run_id)
-            show({"run_id": ctx.run_id, **summary, "log": ctx.log})
-            return 0
+        show(_resume(st, runs.current_states(rows)[ns.run_id]))
+        return 0
+    if c == "poll":
+        # DT.9.1: new requests and approvals every run_request_poll_interval_s; DT.9.4: the model's batches
+        # every batch_poll_interval_min. One pass, or --loop to keep doing it.
+        import time
+        last_batches = 0.0
+        while True:
+            cfg = _cfg(st, None)
+            every_batches = 60 * float(cfg.param("batch_poll_interval_min", 15))
+            batches = time.monotonic() - last_batches >= every_batches
+            show(poll_once(st, batches))
+            if batches:
+                last_batches = time.monotonic()
+            if not ns.loop:
+                return 0
+            time.sleep(float(cfg.param("run_request_poll_interval_s", 60)))
     if c == "enrich":
         show(_start_enrich(st, ns.capture_batch, user(ns), ns.mode, ns.max_leads, ns.reread))
-        return 0
-    if c == "resume":
-        show(_resume_enrich(st, rows[0]))
         return 0
     if c == "approve-cost":
         st.insert("biz_run_approval", [{"run_id": ns.run_id, "approval_type": ns.type,
@@ -306,7 +397,7 @@ def cmd(ns) -> int:
         if not ns.yes:
             print(f"{n} leads would be approved (Approve the rest of the batch). Repeat with --yes.")
             return 0
-        print(f"{approve_rest(st, ns.capture_batch, user(ns))} leads approved")
+        print(f"{save_validation(ns.capture_batch, user(ns))['approved']} leads approved")
         return 0
     if c == "reject":
         from leadgen.steps.maintenance import reject
@@ -321,8 +412,7 @@ def cmd(ns) -> int:
         print(f"{ns.business_id} back To review")
         return 0
     if c == "export":
-        from leadgen.steps.export import run_export
-        ctx, summary = run_export(st, ns.capture_batch, user(ns), Path(ns.out))
+        summary = export(ns.capture_batch, ns.out, user(ns))
         show(summary)
         return 0 if "error" not in summary else 1
     if c == "confirm-export":
@@ -388,13 +478,11 @@ def parser() -> argparse.ArgumentParser:
                    help="run although the customer extract is older than customer_extract_max_age_days")
     s.add_argument("--approve-cost", type=float, metavar="USD",
                    help="approve an Apify estimate above cost_approval_threshold_usd (at least the estimate)")
-    s = sub.add_parser("run", help="capture, then enrich its batch (one launch, DT.9.1)")
+    s = sub.add_parser("complete", help="a COMPLETE run (DT.9.4): capture now, poll enriches its batch when it closes")
     s.add_argument("--country", required=True); s.add_argument("--profile", default="POOL_SPECIALIST")
     s.add_argument("--areas", required=True); s.add_argument("--terms", required=True)
     s.add_argument("--max-places", type=int); s.add_argument("--subdivide", action="store_true")
-    s.add_argument("--mode", default="AUTO", choices=["AUTO", "BATCH", "DIRECT"]); s.add_argument("--max-leads", type=int)
-    s.add_argument("--approve-stale-extract", action="store_true")
-    s.add_argument("--approve-cost", type=float, metavar="USD", help="approve an Apify estimate above the threshold")
+    s.add_argument("--mode", default="AUTO", choices=["AUTO", "BATCH", "DIRECT"])
     s = sub.add_parser("import-list"); s.add_argument("file"); s.add_argument("--country", required=True)
     s.add_argument("--profile", default="POOL_SPECIALIST")
     s.add_argument("--approve-stale-extract", action="store_true",
@@ -404,6 +492,8 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--mode", default="AUTO", choices=["AUTO", "BATCH", "DIRECT"])
     s.add_argument("--max-leads", type=int); s.add_argument("--reread", action="store_true")
     s = sub.add_parser("resume"); s.add_argument("run_id")
+    s = sub.add_parser("poll", help="launch the requests of biz_run_request, continue approved runs, collect batches")
+    s.add_argument("--loop", action="store_true", help="repeat every run_request_poll_interval_s")
     s = sub.add_parser("cancel"); s.add_argument("run_id")
     s = sub.add_parser("approve-cost"); s.add_argument("run_id")
     s.add_argument("--amount", type=float, required=True, metavar="USD", help="the most the run may spend")

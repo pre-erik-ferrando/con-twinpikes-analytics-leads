@@ -722,3 +722,18 @@ sources:
           - name: des_reason
           - name: des_requested_by
           - name: inserted_at
+      - name: biz_run_request
+        description: "Run requests from Intelek (DT.9.1, Annex A; + pk_row, + profile of DT.9.1): poll launches each once"
+        columns:
+          - name: pk_row
+          - name: pk_request_id
+          - name: des_run_type
+          - name: des_country
+          - name: des_profile
+          - name: des_search_terms
+          - name: des_area_ids
+          - name: val_max_places_per_search
+          - name: val_subdivide
+          - name: des_llm_mode
+          - name: des_requested_by
+          - name: inserted_at

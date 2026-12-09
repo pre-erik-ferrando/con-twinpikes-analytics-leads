@@ -20,8 +20,8 @@ lectura de las webs.
 
 | Paso | Comando | Resultado |
 |---|---|---|
-| Lanzamiento (DT.9.1) | `leadgen.py run`, y `resume RUN` tras una aprobación o mientras el modelo trabaja en lote | Captación y, al cerrarse, enriquecimiento de su tanda: los dos pasos siguientes en una sola ejecución |
 | Captación | `leadgen.py capture` | Una tanda de captación (`capture_batch`): encontrados, excluidos por el filtro y por ser cliente, estimación de coste del enriquecimiento |
+| Petición y continuación (DT.9.1, DT.9.4) | Intelek escribe en `biz_run_request`; `leadgen.py poll` programado | Lanza cada petición (COMPLETE: captación y después enriquecimiento), continúa las aprobadas y recoge los lotes del modelo |
 | Enriquecimiento | `leadgen.py enrich` | Webs leídas, análisis del modelo comprobado, segundo cruce con clientes, puntuación y Rating |
 | Validación | Intelek (o `review`, `reject`, `approve-rest`) | Rechazos con motivo; el resto aprobado con alcance explícito |
 | Exportación | `leadgen.py export` + `confirm-export` | Fichero de Salesforce; Published al exportar (`confirm-export --status FAILED` si la subida falla) |

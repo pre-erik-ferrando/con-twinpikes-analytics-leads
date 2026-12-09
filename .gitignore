@@ -63,3 +63,4 @@ docs/source/
 
 # Throwaway ClickHouse for run_db_tests.sh (downloaded binary)
 /.clickhouse/
+.last_batch_poll

@@ -888,26 +888,37 @@ def test_second_check_failure_leaves_the_lead_valid_with_a_warning(store, tmp_pa
     assert any("second check failed" in line for line in ectx.log)
 
 
-def test_run_chains_capture_then_enrich_and_resume_follows_the_chain(store):
-    from leadgen.steps.chain import next_action
+
+def test_poll_picks_approved_runs_and_runs_waiting_for_batches(store):
+    from leadgen.runs import to_continue
     _threshold(store, 0.1)
-    ctx, _ = _capture(store, ITEMS[:1], then_enrich={"llm_mode": "BATCH", "max_leads": None})
-    assert next_action(store, ctx.run_id)[0] == "capture"                # waits for the cost approval
+    ctx, _ = _capture(store, ITEMS[:1])
+    assert ctx.state == "NEEDS_APPROVAL" and to_continue(store) == []        # waits for a person
     store.insert("biz_run_approval", [{"run_id": ctx.run_id, "approval_type": "COST", "approved_amount_usd": 0.14,
                                        "approved_by": "boss"}])
+    assert [r["run_id"] for r in to_continue(store)] == [ctx.run_id]
     assert resume_capture(store, FakeCapturer(ITEMS[:1]), ctx.run_id)[0].state == "CLOSED"
-    action, nxt = next_action(store, ctx.run_id)
-    assert action == "start_enrich" and nxt["capture_batch_id"] == ctx.capture_batch_id and nxt["llm_mode"] == "BATCH"
-    prov = FakeProvider()
-    ectx, _ = run_enrich(store, prov, crawler(), EnrichRequest(nxt["capture_batch_id"], nxt["requested_by"],
-                                                              nxt["llm_mode"], nxt["max_leads"]))
-    action, row = next_action(store, ctx.run_id)
-    assert action == "enrich" and row["run_id"] == ectx.run_id and row["state"] == "AWAITING_BATCHES"
-    resume_enrich(store, prov, crawler(), ectx.run_id)
-    assert next_action(store, ctx.run_id)[1]["state"] == "CLOSED"
+    _threshold(store, 100)
+    ectx, _ = run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops", llm_mode="BATCH"))
+    assert [(r["run_id"], r["state"]) for r in to_continue(store)] == [(ectx.run_id, "AWAITING_BATCHES")]
 
 
-def test_a_plain_capture_is_not_chained(store):
-    from leadgen.steps.chain import next_action
-    ctx, _ = _capture(store, ITEMS[:1])
-    assert next_action(store, ctx.run_id)[0] == "single"
+def test_a_complete_request_is_launched_once_and_its_batch_enriched_next(store):
+    from leadgen.runs import complete_to_enrich, new_requests
+    store.insert("biz_run_request", [{"run_type": "COMPLETE", "request_id": "00000000-0000-0000-0000-000000000001",
+                                      "country": "AT", "profile": "POOL_SPECIALIST", "search_terms": ["Poolbau"],
+                                      "area_ids": ["AT-501"], "llm_mode": "BATCH", "requested_by": "ops"}])
+    req = new_requests(store)
+    assert [r["request_id"] for r in req] == ["00000000-0000-0000-0000-000000000001"]
+    ctx, _ = _capture(store, ITEMS[:1], request_id=req[0]["request_id"], complete_llm_mode="BATCH")
+    assert ctx.state == "CLOSED" and new_requests(store) == []                    # taken: not launched again
+    assert [(r["capture_batch_id"], r["llm_mode"]) for r in complete_to_enrich(store)] == [(ctx.capture_batch_id,
+                                                                                             "BATCH")]
+    run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops", "BATCH"))
+    assert complete_to_enrich(store) == []                                        # second phase started
+
+
+def test_a_plain_capture_has_no_second_phase(store):
+    from leadgen.runs import complete_to_enrich
+    _capture(store, ITEMS[:1])
+    assert complete_to_enrich(store) == []

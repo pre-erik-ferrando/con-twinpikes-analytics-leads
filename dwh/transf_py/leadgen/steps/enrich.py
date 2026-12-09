@@ -38,6 +38,7 @@ class EnrichRequest:
     llm_mode: str = "AUTO"
     max_leads: int | None = None
     reread: bool = False
+    request_id: str | None = None                              # the biz_run_request row it comes from
 
 
 def _fail(ctx, msg):

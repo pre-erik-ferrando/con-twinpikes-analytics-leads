@@ -81,14 +81,15 @@ def lead_fields(store, cfg, country: str, profile: str, ids: list[int]) -> list[
     return out
 
 
-def run_export(store, capture_batch_id: str, requested_by: str, out_dir: Path) -> tuple[RunContext, dict]:
+def run_export(store, capture_batch_id: str, requested_by: str, out_dir: Path,
+               request_id: str | None = None) -> tuple[RunContext, dict]:
     batch = store.select("capture_batch", {"capture_batch_id": capture_batch_id})
     if not batch:
         raise ValueError(f"capture batch {capture_batch_id} not found")
     country, profile = batch[0]["country"], batch[0]["profile"]
     ctx = RunContext(store, runs.new_id("run"), "EXPORT", country, profile, requested_by,
                      capture_batch_id=capture_batch_id)
-    ctx.set_state("REQUESTED", request={"capture_batch_id": capture_batch_id})
+    ctx.set_state("REQUESTED", request={"capture_batch_id": capture_batch_id, "request_id": request_id})
     ctx.freeze_snapshot()
     ctx.set_state("SNAPSHOT_FROZEN")
     cfg = ctx.config()
