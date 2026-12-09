@@ -40,6 +40,7 @@ class CaptureRequest:
     approve_stale_extract: bool = False                        # audited override of the extract-age block
     approve_cost_usd: float | None = None                      # Apify estimate approved with the request
     retry_of: str | None = None                                # a FAILED/CANCELLED capture: reuse its paid calls
+    then_enrich: dict | None = None                            # `run` (DT.9.1): enrich the batch next {llm_mode, max_leads}
 
 
 class RunFailed(Exception):

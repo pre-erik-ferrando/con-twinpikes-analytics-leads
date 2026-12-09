@@ -10,6 +10,9 @@ upload files, everything is launched from here and the results are read in the l
         --sql "SELECT geom, AGS, GEN FROM vg250_krs WHERE GF = 4"   # DE/CH packages -> load-geo input
     python leadgen.py load-customers FILE --country AT --source-system TWP_SHEET_AT --extract-date 2026-11-01
     python leadgen.py precheck --country AT --profile POOL_SPECIALIST --areas AT-501 --terms Poolbau
+    python leadgen.py run --country AT --profile POOL_SPECIALIST --areas AT-501,AT-502 --terms Poolbau,Poolshop \
+        [--mode AUTO|BATCH|DIRECT] [--max-leads N]   # one launch (DT.9.1): capture, then enrich its batch
+    python leadgen.py resume RUN_ID                             # a `run`: goes on from where it waits, to the end
     python leadgen.py capture --country AT --profile POOL_SPECIALIST --areas AT-501,AT-502 --terms Poolbau,Poolshop
     python leadgen.py capture --retry RUN_ID                    # a FAILED capture again, paying only what failed
     python leadgen.py import-list FILE.csv --country AT         # an own list of businesses [PROPUESTA]
@@ -98,6 +101,58 @@ def _crawler(cfg):
     return Crawler(CrawlLimits.from_config(cfg), pats, cfg.shared_domains("SITE_BUILDER"), renderer=playwright_renderer)
 
 
+def _capturer(cfg):
+    from leadgen.apify import ApifyCapturer
+    return ApifyCapturer(os.environ["APIFY_TOKEN"], cfg.param("apify_actor_build") or "")
+
+
+def _start_enrich(st, capture_batch_id, by, mode="AUTO", max_leads=None, reread=False):
+    from leadgen.llm import make_provider
+    from leadgen.steps.enrich import EnrichRequest, run_enrich
+    from leadgen.vat import PublicVatChecker
+    b = st.select("capture_batch", {"capture_batch_id": capture_batch_id})
+    if not b:
+        raise ValueError(f"capture batch {capture_batch_id} not found")
+    cfg = _cfg(st, b[0]["country"], b[0]["profile"])
+    ctx, summary = run_enrich(st, make_provider(cfg), _crawler(cfg),
+                              EnrichRequest(capture_batch_id, by, mode, max_leads, reread),
+                              PublicVatChecker.from_config(cfg), make_provider(cfg, check=True))
+    return {**summary, "log": ctx.log}
+
+
+def _resume_enrich(st, row):
+    from leadgen.llm import make_provider
+    from leadgen.steps.enrich import resume_enrich
+    from leadgen.vat import PublicVatChecker
+    cfg = _cfg(st, row["country"], row["profile"])
+    ctx, summary = resume_enrich(st, make_provider(cfg), _crawler(cfg), row["run_id"], PublicVatChecker.from_config(cfg),
+                                 make_provider(cfg, check=True))
+    return {**summary, "log": ctx.log}
+
+
+def _advance(st, run_id) -> list[dict]:
+    """A `run` one step further: the capture if it waits, then its batch's enrichment (started or resumed).
+    Stops where a person or the model's provider has to act (NEEDS_APPROVAL, AWAITING_BATCHES) or at the end."""
+    from leadgen.steps.capture import resume_capture
+    from leadgen.steps.chain import next_action
+    out = []
+    action, row = next_action(st, run_id)
+    if action == "capture":
+        cfg = _cfg(st, row["country"], row["profile"])
+        ctx, summary = resume_capture(st, _capturer(cfg), run_id)
+        out.append({"step": "capture", **summary, "log": ctx.log})
+        action, row = next_action(st, run_id)
+    if action == "start_enrich":
+        out.append({"step": "enrich", **_start_enrich(st, row["capture_batch_id"], row["requested_by"],
+                                                      row["llm_mode"], row["max_leads"])})
+    elif action == "enrich" and not out:
+        if row["state"] in ("CLOSED", "FAILED", "CANCELLED"):
+            out.append({"step": "enrich", "run_id": row["run_id"], "state": row["state"], "message": row.get("message")})
+        else:
+            out.append({"step": "enrich", **_resume_enrich(st, row)})
+    return out
+
+
 def cmd(ns) -> int:
     c = ns.command
     if c == "dbt":
@@ -158,8 +213,20 @@ def cmd(ns) -> int:
                                 "`python leadgen.py dbt`")
         show({"blocking": res.blocking, "warnings": res.warnings})
         return 1 if res.blocking else 0
+    if c == "run":
+        from leadgen.steps.capture import CaptureRequest, run_capture
+        req = CaptureRequest(ns.country, ns.profile, ns.areas.split(","), ns.terms.split(","), user(ns),
+                             ns.max_places, ns.subdivide, approve_stale_extract=ns.approve_stale_extract,
+                             approve_cost_usd=ns.approve_cost,
+                             then_enrich={"llm_mode": ns.mode, "max_leads": ns.max_leads})
+        ctx, summary = run_capture(st, _capturer(_cfg(st, req.country, req.profile)), req)
+        steps = [{"step": "capture", **summary, "log": ctx.log}]
+        if ctx.state == "CLOSED":
+            steps += _advance(st, ctx.run_id)
+        show({"run_id": ctx.run_id, "steps": steps,
+              "next": f"python leadgen.py resume {ctx.run_id}  (after an approval, or while the model's batches run)"})
+        return 0
     if c in ("capture", "import-list"):
-        from leadgen.apify import ApifyCapturer
         from leadgen.steps.capture import CaptureRequest, run_capture, run_import_list
         if c == "capture" and ns.retry:          # the failed run's own request, its paid calls reused
             first = min(st.select("pipeline_run", {"run_id": ns.retry}) or [{}], key=lambda r: r.get("inserted_at", 0))
@@ -173,7 +240,7 @@ def cmd(ns) -> int:
                                  ns.max_places, ns.subdivide, approve_stale_extract=ns.approve_stale_extract,
                                  approve_cost_usd=ns.approve_cost)
         cfg = _cfg(st, req.country if c == "capture" else ns.country, req.profile if c == "capture" else ns.profile)
-        cap = ApifyCapturer(os.environ["APIFY_TOKEN"], cfg.param("apify_actor_build") or "")
+        cap = _capturer(cfg)
         if c == "capture":
             ctx, summary = run_capture(st, cap, req)
         else:
@@ -188,36 +255,21 @@ def cmd(ns) -> int:
         if not rows:
             print(f"run {ns.run_id} not found", file=sys.stderr)
             return 2
+        from leadgen.steps.chain import next_action
+        if next_action(st, ns.run_id)[0] != "single":            # a `run`: capture, then enrich
+            show({"run_id": ns.run_id, "steps": _advance(st, ns.run_id)})
+            return 0
         if rows[0]["run_type"] in ("CAPTURE", "IMPORT_LIST"):     # waiting in NEEDS_APPROVAL
-            from leadgen.apify import ApifyCapturer
             from leadgen.steps.capture import resume_capture
             cfg = _cfg(st, rows[0]["country"], rows[0]["profile"])
-            ctx, summary = resume_capture(st, ApifyCapturer(os.environ["APIFY_TOKEN"], cfg.param("apify_actor_build") or ""),
-                                          ns.run_id)
+            ctx, summary = resume_capture(st, _capturer(cfg), ns.run_id)
             show({"run_id": ctx.run_id, **summary, "log": ctx.log})
             return 0
-    if c in ("enrich", "resume"):
-        from leadgen.llm import make_provider
-        from leadgen.steps.enrich import EnrichRequest, resume_enrich, run_enrich
-        from leadgen.vat import PublicVatChecker
-        if c == "enrich":
-            b = st.select("capture_batch", {"capture_batch_id": ns.capture_batch})
-            if not b:
-                print(f"capture batch {ns.capture_batch} not found", file=sys.stderr)
-                return 2
-            cfg = _cfg(st, b[0]["country"], b[0]["profile"])
-            ctx, summary = run_enrich(st, make_provider(cfg), _crawler(cfg),
-                                      EnrichRequest(ns.capture_batch, user(ns), ns.mode, ns.max_leads, ns.reread),
-                                      PublicVatChecker.from_config(cfg), make_provider(cfg, check=True))
-        else:
-            rows = st.select("pipeline_run", {"run_id": ns.run_id})
-            if not rows:
-                print(f"run {ns.run_id} not found", file=sys.stderr)
-                return 2
-            cfg = _cfg(st, rows[0]["country"], rows[0]["profile"])
-            ctx, summary = resume_enrich(st, make_provider(cfg), _crawler(cfg), ns.run_id, PublicVatChecker.from_config(cfg),
-                                         make_provider(cfg, check=True))
-        show({**summary, "log": ctx.log})
+    if c == "enrich":
+        show(_start_enrich(st, ns.capture_batch, user(ns), ns.mode, ns.max_leads, ns.reread))
+        return 0
+    if c == "resume":
+        show(_resume_enrich(st, rows[0]))
         return 0
     if c == "approve-cost":
         st.insert("biz_run_approval", [{"run_id": ns.run_id, "approval_type": ns.type,
@@ -336,6 +388,13 @@ def parser() -> argparse.ArgumentParser:
                    help="run although the customer extract is older than customer_extract_max_age_days")
     s.add_argument("--approve-cost", type=float, metavar="USD",
                    help="approve an Apify estimate above cost_approval_threshold_usd (at least the estimate)")
+    s = sub.add_parser("run", help="capture, then enrich its batch (one launch, DT.9.1)")
+    s.add_argument("--country", required=True); s.add_argument("--profile", default="POOL_SPECIALIST")
+    s.add_argument("--areas", required=True); s.add_argument("--terms", required=True)
+    s.add_argument("--max-places", type=int); s.add_argument("--subdivide", action="store_true")
+    s.add_argument("--mode", default="AUTO", choices=["AUTO", "BATCH", "DIRECT"]); s.add_argument("--max-leads", type=int)
+    s.add_argument("--approve-stale-extract", action="store_true")
+    s.add_argument("--approve-cost", type=float, metavar="USD", help="approve an Apify estimate above the threshold")
     s = sub.add_parser("import-list"); s.add_argument("file"); s.add_argument("--country", required=True)
     s.add_argument("--profile", default="POOL_SPECIALIST")
     s.add_argument("--approve-stale-extract", action="store_true",

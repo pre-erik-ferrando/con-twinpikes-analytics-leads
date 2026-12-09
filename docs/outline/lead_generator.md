@@ -20,6 +20,7 @@ lectura de las webs.
 
 | Paso | Comando | Resultado |
 |---|---|---|
+| Lanzamiento (DT.9.1) | `leadgen.py run`, y `resume RUN` tras una aprobación o mientras el modelo trabaja en lote | Captación y, al cerrarse, enriquecimiento de su tanda: los dos pasos siguientes en una sola ejecución |
 | Captación | `leadgen.py capture` | Una tanda de captación (`capture_batch`): encontrados, excluidos por el filtro y por ser cliente, estimación de coste del enriquecimiento |
 | Enriquecimiento | `leadgen.py enrich` | Webs leídas, análisis del modelo comprobado, segundo cruce con clientes, puntuación y Rating |
 | Validación | Intelek (o `review`, `reject`, `approve-rest`) | Rechazos con motivo; el resto aprobado con alcance explícito |
