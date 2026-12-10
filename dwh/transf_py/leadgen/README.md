@@ -9,7 +9,7 @@ and its technical review in [`docs/spec/`](../../../docs/spec).
 |---|---|---|
 | `domain.py` | ✓ | closed domains (countries, profiles, buckets, states…) |
 | `ddl.py` | ✓ | the contract of every table the engine or Intelek writes; DDL, `*_current` views, dbt sources |
-| `config.py` | ✓ | current config row per key (argMax, snapshot, country/profile override), typed access, precheck |
+| `config.py` | ✓ | current config row per key (argMax, country/profile override), typed access, precheck |
 | `normalize.py` | ✓ | phone E.164, domain, name keys (umlauts both ways, legal forms), postal code, VAT, register |
 | `geo.py` | ✓ | subregion/municipality by point-in-polygon (never from the postal code) |
 | `identity.py` | ✓ | business_id assignment, merge by phone, aliases, master listing |
@@ -19,7 +19,7 @@ and its technical review in [`docs/spec/`](../../../docs/spec).
 | `response.py` | ✓ | checking the model's answer without the model (each claim on its cited page) |
 | `cost.py`, `runs.py`, `export.py` | ✓ | estimate/approval, states/area locking, Salesforce rows |
 | `store.py` | I/O | the seam: `ClickHouseStore` and `MemoryStore` (tests), logical ↔ physical names |
-| `state.py` | I/O | current state of the insert-only tables; run context and snapshot; syncs Intelek's decisions |
+| `state.py` | I/O | current state of the engine's tables; run context and its copy of the configuration; syncs Intelek's decisions |
 | `apify.py`, `crawl.py`, `llm.py` | I/O | Google Maps actor, crawler (+ Playwright), the model: OpenAI or Anthropic, direct and batch |
 | `vat.py` | I/O | VAT check (DT.5.6): VIES for EU numbers, the Swiss UID register for CHE; only fills `vat_check_status` |
 | `loaders.py`, `seed_loader.py` | I/O | customer extracts, Salesforce status file, boundaries, own lists; seeds and TWP's Excel |
@@ -45,9 +45,10 @@ An error or Ctrl-C ends a run FAILED, never RUNNING; `cancel RUN` ends one left 
 
 ## Invariants the tests hold
 
-- Insert-only; the current row is the latest by `(inserted_at, updated_by)`; a config row applies to its
-  country/profile over the NULL row.
-- A configuration snapshot is frozen at the start of a run; a resumed run keeps it.
+- Engine tables are insert-only; the current row is the latest by `(inserted_at, updated_by)`. The tables
+  Intelek edits have one row per pk_row: the engine changes a config record in place (`store.update`). A
+  config row applies to its country/profile over the NULL row.
+- A run copies the configuration when it starts (`ops.config_snapshot_row`); a resumed run reads its copy.
 - A model request is written (llm_request + llm_batch PREPARING) before it is sent, and the batch is
   tagged with our batch id: after a crash, `resume` finds a sent batch by its tag and sends only what
   never arrived. A cached answer (same business, prompt_version, brand list, candidates, content,

@@ -6,5 +6,5 @@ SELECT
     argMax(src.val_min_score, (src.inserted_at, src.updated_by))          AS min_score,
     argMax(src.val_active, (src.inserted_at, src.updated_by))             AS is_active
 FROM {{ source('writeback', 'biz_cfg_rating_band') }} AS src
-GROUP BY src.pk_row
+GROUP BY src.pk_country, src.pk_rating
 HAVING is_active = 1

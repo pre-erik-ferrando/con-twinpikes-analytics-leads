@@ -10,5 +10,5 @@ SELECT
     argMax(toString(src.des_reason_code), (src.inserted_at, src.updated_by))        AS reason_code,
     argMax(src.val_active, (src.inserted_at, src.updated_by))             AS is_active
 FROM {{ source('writeback', 'biz_cfg_title_rule') }} AS src
-GROUP BY src.pk_row
+GROUP BY src.pk_country, src.pk_profile, src.pk_pattern_normalized
 HAVING is_active = 1

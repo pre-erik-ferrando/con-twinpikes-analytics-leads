@@ -1,6 +1,8 @@
 """ClickHouseStore against a fake client: physical names, defaults left to the server, parameters."""
 from __future__ import annotations
 
+import pytest
+
 from leadgen.store import ClickHouseStore, MemoryStore
 
 
@@ -29,26 +31,48 @@ def test_insert_uses_physical_names_and_leaves_server_defaults_out():
     assert data == [[8, None, "HOT", 30, "seed"]]                                    # pk_row: max + 1
 
 
-def test_pk_row_is_kept_by_a_copied_row_and_new_records_get_max_plus_one():
+def test_every_inserted_row_gets_its_own_pk_row_and_a_given_one_is_refused():
     c = FakeClient()
     ClickHouseStore(c).insert("biz_cfg_rating_band", [
-        {"row": 3, "country": None, "rating": "HOT", "min_score": 30, "active": 0, "updated_by": "x"},
         {"country": None, "rating": "WARM", "min_score": 20, "updated_by": "x"},
         {"country": None, "rating": "WARM", "min_score": 21, "updated_by": "x"}])
     _, data, cols = c.inserts[0]
-    assert [r[cols.index("pk_row")] for r in data] == [3, 8, 8]
+    assert [r[cols.index("pk_row")] for r in data] == [8, 9]          # same natural key: still two rows
+    with pytest.raises(ValueError, match="update"):
+        ClickHouseStore(c).insert("biz_cfg_rating_band", [
+            {"row": 3, "country": None, "rating": "HOT", "min_score": 30, "updated_by": "x"}])
 
 
-def test_pk_row_is_one_per_record_across_edits():
+def test_update_changes_the_row_in_place_by_pk_row():
     s = MemoryStore()
     s.insert("biz_cfg_rating_band", [{"country": None, "rating": "HOT", "min_score": 30, "updated_by": "x"},
                                      {"country": "AT", "rating": "HOT", "min_score": 31, "updated_by": "x"}])
-    s.insert("biz_cfg_rating_band", [{"country": None, "rating": "HOT", "min_score": 35, "updated_by": "y"},
-                                     {"country": None, "rating": "WARM", "min_score": 20, "updated_by": "y"}])
-    s.insert("biz_suppression_request", [{"phone": "+43 1", "reason": "r", "requested_by": "x"}] * 2)
-    assert [(r["rating"], r["country"], r["row"]) for r in s.tables["biz_cfg_rating_band"]] == [
-        ("HOT", None, 1), ("HOT", "AT", 2), ("HOT", None, 1), ("WARM", None, 3)]
-    assert [r["row"] for r in s.tables["biz_suppression_request"]] == [1, 2]
+    stamp = s.tables["biz_cfg_rating_band"][0]["inserted_at"]
+    s.update("biz_cfg_rating_band", 1, {"min_score": 35, "updated_by": "y"})
+    assert [(r["row"], r["country"], r["min_score"], r["updated_by"]) for r in s.tables["biz_cfg_rating_band"]] == [
+        (1, None, 35, "y"), (2, "AT", 31, "x")]
+    assert s.tables["biz_cfg_rating_band"][0]["inserted_at"] == stamp      # as Intelek's edits: creation time stays
+    for bad in ({"row": 5}, {"inserted_at": stamp}, {"nope": 1}):
+        with pytest.raises(KeyError):
+            s.update("biz_cfg_rating_band", 1, bad)
+    with pytest.raises(KeyError, match="no row"):
+        s.update("biz_cfg_rating_band", 9, {"min_score": 1})
+    with pytest.raises(ValueError, match="insert-only"):
+        s.update("pipeline_run", 1, {"state": "CLOSED"})
+
+
+def test_clickhouse_update_is_a_waited_mutation_on_physical_names():
+    sent = []
+
+    class Client(FakeClient):
+        def command(self, sql, parameters=None, settings=None):
+            sent.append((sql, parameters, settings))
+
+    ClickHouseStore(Client()).update("biz_cfg_run_parameter", 4, {"value": "12", "updated_by": "y"})
+    sql, params, settings = sent[0]
+    assert sql == ("ALTER TABLE fld_bizlgn.biz_cfg_run_parameter UPDATE des_value = %(v0)s, updated_by = %(v1)s "
+                   "WHERE pk_row = %(row)s")
+    assert params == {"v0": "12", "v1": "y", "row": 4} and settings == {"mutations_sync": 2}
 
 
 def test_null_in_a_defaulted_column_becomes_the_default():

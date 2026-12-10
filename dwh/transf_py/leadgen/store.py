@@ -2,8 +2,10 @@
 ClickHouse store translates to physical (style A) names and types. `MemoryStore` implements the same
 interface in memory, so the run steps are tested end to end without a database.
 
-Everything is insert-only (DT.1.2): there is no update and no delete. Inserts are batched, never row by
-row. `inserted_at` is the server's (DEFAULT now64(3)); the memory store imitates it.
+Insert-only (DT.1.2), except the tables Intelek edits (biz_cfg_*, the writeback tables): Intelek modifies
+their rows in place, so one pk_row is one row, and the engine changes an existing configuration record with
+`update` (by pk_row), never with a second row. Inserts are batched, never row by row. `inserted_at` is the
+server's (DEFAULT now64(3)); the memory store imitates it.
 """
 from __future__ import annotations
 
@@ -19,6 +21,7 @@ from . import ddl
 
 class Store(Protocol):
     def insert(self, table: str, rows: list[dict]) -> None: ...
+    def update(self, table: str, row: int, values: dict) -> None: ...
     def select(self, table: str, where: dict | None = None, columns: list[str] | None = None) -> list[dict]: ...
     def hash64(self, values: list[str]) -> dict[str, int]: ...
     def now(self) -> datetime: ...
@@ -63,26 +66,29 @@ def _prepare(table: ddl.Table, rows: Iterable[dict]) -> list[dict]:
     return out
 
 
-def _number_rows(table: ddl.Table, rows: list[dict], last: int, known: dict[tuple, int]) -> list[dict]:
-    """pk_row, the primary key of the tables Intelek edits: a row that brings one (copied from a select) keeps
-    it; else the pk_row of its natural key if the record exists (`known`: natural key -> pk_row); else a new
-    record, max + 1, as Intelek does. A table without a natural key gets a new record per row."""
+def _number_rows(table: ddl.Table, rows: list[dict], last: int) -> list[dict]:
+    """pk_row, the primary key of the tables Intelek edits: every new row is a new record, max + 1, as Intelek
+    does. One pk_row is one row: a change to a record is an `update` of its row."""
     if "row" not in table.names:
         return rows
-    known, out = dict(known), []
+    out = []
     for r in rows:
-        nk = tuple(r.get(k) for k in table.key)
         if r.get("row") is not None:
-            row = r["row"]
-        elif table.key and nk in known:
-            row = known[nk]
-        else:
-            last += 1
-            row = last
-        if table.key:
-            known[nk] = row
-        out.append({**r, "row": row})
+            raise ValueError(f"{table.name}: pk_row {r['row']} given on insert; change a record with update()")
+        last += 1
+        out.append({**r, "row": last})
     return out
+
+
+def _update_values(table: ddl.Table, row: int, values: dict) -> dict:
+    """The columns an update may change: not pk_row (the sorting key), not inserted_at."""
+    if "row" not in table.names:
+        raise ValueError(f"{table.name} has no pk_row: it is insert-only")
+    bad = set(values) & {"row", "inserted_at"} or set(values) - set(table.names)
+    if bad:
+        raise KeyError(f"{table.name}: cannot update {sorted(bad)}")
+    ddl.validate_domains({table.name: [values]})
+    return values
 
 
 def _stringify(v):
@@ -126,8 +132,7 @@ class MemoryStore:
         t = ddl.ALL_TABLES[table]
         have = sorted(self.tables.get(table, []), key=lambda r: r.get("inserted_at") or 0)
         last = max((r.get("row") or 0 for r in have), default=0)
-        known = {tuple(r.get(k) for k in t.key): r.get("row") for r in have if r.get("row") is not None}
-        prepared = _prepare(t, _number_rows(t, rows, last, known))
+        prepared = _prepare(t, _number_rows(t, rows, last))
         stamp = self._stamp()
         for r in prepared:
             if "inserted_at" in t.names and r.get("inserted_at") is None:
@@ -139,6 +144,15 @@ class MemoryStore:
                 r = {k: (v if k == "loaded_at" else _stringify(v)) for k, v in r.items()}
                 r["loaded_at"] = r.get("loaded_at") or stamp
             self.tables.setdefault(table, []).append(r)
+
+    def update(self, table: str, row: int, values: dict) -> None:
+        """Changes the row with this pk_row in place, as Intelek does (inserted_at stays)."""
+        values = _update_values(ddl.ALL_TABLES[table], row, values)
+        hits = [r for r in self.tables.get(table, []) if r.get("row") == row]
+        if not hits:
+            raise KeyError(f"{table}: no row with pk_row {row}")
+        for r in hits:
+            r.update(values)
 
     def select(self, table: str, where: dict | None = None, columns: list[str] | None = None) -> list[dict]:
         rows = self.tables.get(table, [])
@@ -213,17 +227,23 @@ class ClickHouseStore:
         t = ddl.ALL_TABLES[table]
         if "row" in t.names:
             last = int(self.client.query(f"SELECT max(pk_row) FROM {t.fqn}").result_rows[0][0])
-            known = {}
-            if t.key:
-                keys = ", ".join(t.physical(k) for k in t.key)
-                res = self.client.query(f"SELECT {keys}, argMax(pk_row, inserted_at) FROM {t.fqn} GROUP BY {keys}")
-                known = {tuple(r[:-1]): r[-1] for r in res.result_rows}
-            rows = _number_rows(t, rows, last, known)
+            rows = _number_rows(t, rows, last)
         prepared = _prepare(t, rows)
         names = list(prepared[0])
         landing = t.db == ddl.DB["landing"]
         data = [[(_stringify(r[n]) if landing and n != "loaded_at" else r[n]) for n in names] for r in prepared]
         self.client.insert(t.fqn, data, column_names=[t.physical(n) for n in names])
+
+    def update(self, table: str, row: int, values: dict) -> None:
+        """Changes the row with this pk_row in place (a mutation, waited for), as Intelek does."""
+        t = ddl.ALL_TABLES[table]
+        values = _update_values(t, row, values)
+        if not values:
+            return
+        params = {f"v{i}": v for i, v in enumerate(values.values())}
+        sets = ", ".join(f"{t.physical(c)} = %(v{i})s" for i, c in enumerate(values))
+        self.client.command(f"ALTER TABLE {t.fqn} UPDATE {sets} WHERE pk_row = %(row)s",
+                            parameters={**params, "row": int(row)}, settings={"mutations_sync": 2})
 
     def select(self, table: str, where: dict | None = None, columns: list[str] | None = None) -> list[dict]:
         t = ddl.ALL_TABLES[table]

@@ -11,5 +11,5 @@ SELECT
     argMax(src.des_default_language, (src.inserted_at, src.updated_by))   AS default_language,
     argMax(src.val_active, (src.inserted_at, src.updated_by))             AS is_active
 FROM {{ source('writeback', 'biz_cfg_search_area') }} AS src
-GROUP BY src.pk_row
+GROUP BY src.pk_country, src.pk_area_id
 HAVING is_active = 1

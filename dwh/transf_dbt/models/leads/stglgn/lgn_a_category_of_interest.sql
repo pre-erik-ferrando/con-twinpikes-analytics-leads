@@ -10,5 +10,5 @@ SELECT
     argMax(src.des_category_of_interest, (src.inserted_at, src.updated_by))       AS category_of_interest,
     argMax(src.val_active, (src.inserted_at, src.updated_by))                     AS is_active
 FROM {{ source('writeback', 'biz_cfg_category_of_interest') }} AS src
-GROUP BY src.pk_row
+GROUP BY src.pk_country, src.pk_rule_order
 HAVING is_active = 1

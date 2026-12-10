@@ -10,5 +10,5 @@ SELECT
     argMax(src.des_value_map, (src.inserted_at, src.updated_by))          AS value_map,
     argMax(src.val_active, (src.inserted_at, src.updated_by))             AS is_active
 FROM {{ source('writeback', 'biz_cfg_source_column') }} AS src
-GROUP BY src.pk_row
+GROUP BY src.pk_source_system, src.pk_source_column
 HAVING is_active = 1

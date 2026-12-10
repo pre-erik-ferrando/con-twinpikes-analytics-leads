@@ -9,5 +9,5 @@ SELECT
     argMax(src.val_points, (src.inserted_at, src.updated_by))             AS points,
     argMax(src.val_active, (src.inserted_at, src.updated_by))             AS is_active
 FROM {{ source('writeback', 'biz_cfg_scoring_rule') }} AS src
-GROUP BY src.pk_row
+GROUP BY src.pk_country, src.pk_profile, src.pk_factor, src.pk_bucket_code
 HAVING is_active = 1

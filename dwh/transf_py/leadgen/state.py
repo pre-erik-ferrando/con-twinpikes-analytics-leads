@@ -54,15 +54,20 @@ class RunContext:
             self.log.append(f"{state}: {message}")
 
     def freeze_snapshot(self) -> None:
-        """Per config table, max(inserted_at) now: stg and the steps only see rows up to snapshot_at."""
+        """The run's configuration (DT.2.6): a copy of every config table now, since Intelek edits their rows in
+        place. A resumed run reads the copy, whatever changed meanwhile."""
         self.snapshot_id = runs.new_id("snap")
         self.snapshot_at = self.store.now()
-        rows = []
+        rows, copies = [], []
         for name in ddl.CONFIG_TABLES:
-            stamps = [r["inserted_at"] for r in self.store.select(name, columns=["inserted_at"])]
+            table = self.store.select(name)
+            stamps = [r["inserted_at"] for r in table if r.get("inserted_at") is not None]
             rows.append({"snapshot_id": self.snapshot_id, "run_id": self.run_id, "snapshot_at": self.snapshot_at,
                          "table_name": name, "max_inserted_at": max(stamps) if stamps else None})
+            copies.append({"snapshot_id": self.snapshot_id, "table_name": name,
+                           "rows_json": json.dumps(table, default=_json_value, ensure_ascii=False)})
         self.store.insert("config_snapshot", rows)
+        self.store.insert("config_snapshot_row", copies)
 
     def adopt_snapshot(self, snapshot_id: str) -> None:
         """A resumed run keeps its snapshot even if the configuration changed meanwhile (DT.2.6)."""
@@ -72,8 +77,25 @@ class RunContext:
         self.snapshot_id, self.snapshot_at = snapshot_id, rows[0]["snapshot_at"]
 
     def config(self) -> Config:
+        """The run's configuration: its snapshot's copy; without one (no snapshot yet, or a run started before
+        the copies existed), the live tables, only the rows inserted up to snapshot_at."""
+        if self.snapshot_id:
+            copy = {r["table_name"]: json.loads(r["rows_json"])
+                    for r in self.store.select("config_snapshot_row", {"snapshot_id": self.snapshot_id})}
+            if copy:
+                return Config.from_rows({n: copy.get(n, []) for n in ddl.CONFIG_TABLES}, self.country, self.profile)
         raw = {name: self.store.select(name) for name in ddl.CONFIG_TABLES}
         return Config.from_rows(raw, self.country, self.profile, self.snapshot_at)
+
+
+def _json_value(v):
+    """Config values JSON cannot hold: dates as ISO text (they compare in order), decimals as numbers."""
+    from decimal import Decimal
+    if isinstance(v, Decimal):
+        return float(v)
+    if isinstance(v, datetime):
+        return v.isoformat()
+    return str(v)
 
 
 def resume_context(store, run_id: str) -> RunContext:

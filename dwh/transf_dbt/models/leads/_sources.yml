@@ -135,6 +135,13 @@ sources:
           - name: table_name
           - name: max_inserted_at
           - name: inserted_at
+      - name: config_snapshot_row
+        description: "Per run and config table, a copy of its rows at start (DT.2.6): Intelek edits them in place"
+        columns:
+          - name: snapshot_id
+          - name: table_name
+          - name: rows_json
+          - name: inserted_at
       - name: search_query_log
         description: "Every actor call: the query, the complete input sent, its cost and what came back"
         columns:

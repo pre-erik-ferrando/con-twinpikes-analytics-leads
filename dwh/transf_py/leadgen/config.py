@@ -1,9 +1,10 @@
 """Editable configuration (DT.2): resolution of the current row per natural key and typed access.
 
 Rules (DT.2.1 and the review):
-- insert-only; the current row of a key is the last by (inserted_at, updated_by) -> argMax;
-- deleting a row is inserting it again with active = 0;
-- only rows with inserted_at <= the run's snapshot count (DT.2.6);
+- Intelek modifies and deletes the rows in place: one record is one row (pk_row); a row with active = 0 is off.
+  A natural key with several rows (entered twice, or versions written before 10-12-2026) resolves to the last
+  by (inserted_at, updated_by), as the dbt views do;
+- a run reads the copy of the configuration taken when it started (DT.2.6, state.RunContext.config);
 - country NULL applies to every country; a row for the run's country with the same key wins;
 - profile NULL applies to every profile; a row for the run's profile wins (review, DT.2).
 """
@@ -21,16 +22,17 @@ class ConfigError(Exception):
 
 
 def latest_by_key(rows: list[dict], key: tuple[str, ...], snapshot_at: datetime | None = None) -> list[dict]:
-    """argMax by (inserted_at, updated_by) per record, then active = 1 only. A record is its pk_row (`row`);
-    rows without one (built in tests) fall back to the natural key."""
+    """The current row of each natural key: the last by (inserted_at, updated_by, pk_row), so a key entered
+    twice in Intelek resolves to its newest row, as in the dbt views; then active = 1 only. snapshot_at: only
+    rows inserted up to then (runs started before the configuration was copied at their start)."""
     best: dict[tuple, dict] = {}
     for r in rows:
         if snapshot_at is not None and r.get("inserted_at") is not None and r["inserted_at"] > snapshot_at:
             continue
-        k = ("row", r["row"]) if r.get("row") is not None else tuple(r.get(c) for c in key)
+        k = tuple(r.get(c) for c in key)
         cur = best.get(k)
-        if cur is None or (r.get("inserted_at"), r.get("updated_by") or "") > (cur.get("inserted_at"),
-                                                                                cur.get("updated_by") or ""):
+        order = (r.get("inserted_at"), r.get("updated_by") or "", r.get("row") or 0)
+        if cur is None or order > (cur.get("inserted_at"), cur.get("updated_by") or "", cur.get("row") or 0):
             best[k] = r
     return [r for r in best.values() if r.get("active", 1) in (1, True)]
 

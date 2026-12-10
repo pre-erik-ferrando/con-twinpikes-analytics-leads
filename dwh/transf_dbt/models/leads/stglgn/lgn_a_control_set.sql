@@ -10,5 +10,5 @@ SELECT
     argMax(src.des_expected_reason, (src.inserted_at, src.updated_by))    AS expected_reason,
     argMax(src.val_active, (src.inserted_at, src.updated_by))             AS is_active
 FROM {{ source('writeback', 'biz_cfg_control_set') }} AS src
-GROUP BY src.pk_row
+GROUP BY src.pk_country, src.pk_source, src.pk_name
 HAVING is_active = 1

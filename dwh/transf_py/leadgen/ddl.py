@@ -10,11 +10,11 @@ runs `all_ddl()` (CREATE ... IF NOT EXISTS, idempotent) before every run; dbt de
 Column names: the code uses LOGICAL names everywhere. Tables Intelek reads or writes (style_a=True)
 have PHYSICAL names in "style A" (DT.1.1.3): natural key -> pk_, text -> des_, money -> imp_, the rest
 -> val_; inserted_at and updated_by unchanged. `physical()` derives them; store.py translates.
-Every table Intelek edits starts with `row` (pk_row), its primary key: one number per record, max + 1 when the
-record is created (by Intelek, or by store.insert), the same number on every later row of that record (an
-edit, a deactivation). Tables are ordered by it and the current row of a record is the latest per pk_row.
-The natural key (`key`) still names what a record is about; store.insert gives a row of an existing
-natural key that record's pk_row.
+Every table Intelek edits starts with `row` (pk_row), its primary key: one number per row, max + 1 when the
+row is created (by Intelek, or by store.insert). Intelek modifies and deletes these rows in place, so a
+configuration record is one row: the engine changes it with store.update, never with a second row. The
+natural key (`key`) names what a record is about. The writeback tables keep one row per decision
+(validation, approval): their current one is the latest per natural key.
 """
 from __future__ import annotations
 
@@ -94,7 +94,7 @@ def C(name, type_=NS, domain=None, money=False, default=None):
     return Col(name, type_, domain, money, default)
 
 
-# The primary key of the tables Intelek edits (pk_row): one number per record, max + 1 when it is created.
+# The primary key of the tables Intelek edits (pk_row): one number per row, max + 1 when it is created.
 ROW = Col("row", "UInt32")
 
 
@@ -265,6 +265,10 @@ OPS_TABLES: dict[str, Table] = {t.name: t for t in [
                                          C("table_name", "String"), C("max_inserted_at", f"Nullable({TS})"),
                                          C("inserted_at", TS, default="now64(3)")],
           order_by=("snapshot_id",), comment="Per run and config table, max(inserted_at) at start"),
+    Table(DB["ops"], "config_snapshot_row", [C("snapshot_id", "String"), C("table_name", "String"),
+                                             C("rows_json", "String"), C("inserted_at", TS, default="now64(3)")],
+          order_by=("snapshot_id", "table_name"),
+          comment="Per run and config table, a copy of its rows at start (DT.2.6): Intelek edits them in place"),
     Table(DB["ops"], "search_query_log", [C("run_id", "String"), C("query_id", "String"), C("capture_batch_id", "String"),
                                           C("country", LC), PROFILE, C("term", "String"), C("area_id", "String"),
                                           C("language", LC), C("max_places", "UInt16"), C("pass_no", "UInt8"),
@@ -406,8 +410,9 @@ def create_table_sql(t: Table) -> str:
 
 
 def current_view_sql(t: Table) -> str:
-    """biz_<name>_current: the current row of each record (pk_row; DT.1, DT.2.1), what Intelek reads: the latest
-    row, ties broken by its author column (updated_by, reviewed_by…); for biz_cfg_*, only if active = 1."""
+    """biz_<name>_current: one row per pk_row (DT.1, DT.2.1), what Intelek reads; rows that share one (written
+    before 10-12-2026) resolve to the latest, ties broken by its author column (updated_by, reviewed_by…);
+    for biz_cfg_*, only if active = 1."""
     # Columns qualified with `src.`: an alias equal to a column name inside an aggregate
     # (argMax(x, …) AS x) is a cyclic alias for ClickHouse.
     by = "updated_by" if "updated_by" in t.names else next(c for c in t.names if c.endswith("_by"))
@@ -447,8 +452,8 @@ def sources_yml() -> str:
 
 
 def validate_domains(tables: dict[str, list[dict]]) -> None:
-    """Raises ValueError on the first closed-domain value out of its domain. A row with active = 0 is a
-    deletion (insert-only) and may carry a value a later version took out of the domain."""
+    """Raises ValueError on the first closed-domain value out of its domain. A row with active = 0 is
+    switched off and may carry a value since taken out of the domain."""
     for name, rows in tables.items():
         t = ALL_TABLES.get(name)
         if t is None:

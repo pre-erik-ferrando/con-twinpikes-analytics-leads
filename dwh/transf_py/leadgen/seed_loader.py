@@ -7,7 +7,8 @@ Two inputs, the same rules:
 
 A load is a seed_version: rows go in with updated_by = 'seed:<version>' and ONLY keys that do not exist
 yet are inserted, so a seed never overwrites what was edited in Intelek; overwriting needs
-`overwrite=True` and is recorded in ops.seed_load. Every closed domain is validated before anything is
+`overwrite=True` and is recorded in ops.seed_load. An existing record is changed in place (its row, by
+pk_row), as Intelek changes it: one record is one row. Every closed domain is validated before anything is
 written; a tab or column the active scope needs and the file lacks fails with a clear message instead
 of loading empty (review, Annex B).
 """
@@ -95,40 +96,48 @@ def csv_seed_stamps(store, version: str) -> set[str]:
                                   if r.get("file_name") == CSV_SEEDS}
 
 
+def _records(store, t: ddl.Table) -> dict[tuple, dict]:
+    """Natural key -> its row (the latest if the key was entered twice), active or not."""
+    out: dict[tuple, dict] = {}
+    for r in store.select(t.name):
+        k = tuple(r.get(c) for c in t.key)
+        if k not in out or (r.get("inserted_at"), r.get("row") or 0) > (out[k].get("inserted_at"), out[k].get("row") or 0):
+            out[k] = r
+    return out
+
+
 def load(store, tables: dict[str, list[dict]], seed_version: str, loaded_by: str, file_name: str,
          overwrite: bool = False, refresh_seeded: bool = False, stamp: str = "seed") -> dict[str, int]:
-    """Inserts the keys that do not exist yet (all of them with overwrite=True). refresh_seeded (the CSV
-    seeds): a key whose current row a CSV seed wrote and that now differs is written again; a key edited
-    since (Excel, Intelek) is left alone. stamp: the prefix of updated_by (seed, excel)."""
-    from .config import latest_by_key
-
+    """Inserts the keys that do not exist yet; with overwrite=True, also changes the existing ones in place.
+    refresh_seeded (the CSV seeds): a key whose row a CSV seed wrote and that now differs is changed in place;
+    a key edited since (Excel, Intelek) is left alone. stamp: the prefix of updated_by (seed, excel)."""
     done = {}
     seeded = csv_seed_stamps(store, seed_version) if refresh_seeded else set()
+    by = f"{stamp}:{seed_version}"
     for table, rows in tables.items():
         t = ddl.CONFIG_TABLES[table]
-        existing = {tuple(r.get(k) for k in t.key) for r in store.select(table, columns=list(t.key))}
-        stale = set()
-        if refresh_seeded and not overwrite:
-            current = {tuple(r.get(k) for k in t.key): r for r in latest_by_key(store.select(table), t.key)}
-            for r in rows:
-                k = tuple(r.get(c) for c in t.key)
-                cur = current.get(k)
-                if cur and cur.get("updated_by") in seeded and \
-                        any(cur.get(c) != v for c, v in r.items() if c != "active"):
-                    stale.add(k)
-        new = [r for r in rows if overwrite or tuple(r.get(k) for k in t.key) not in existing
-               or tuple(r.get(k) for k in t.key) in stale]
-        seen, unique = set(), []
-        for r in new:                         # the same key twice in one input: the last one wins
-            k = tuple(r.get(c) for c in t.key)
-            if k in seen:
-                unique = [u for u in unique if tuple(u.get(c) for c in t.key) != k]
-            seen.add(k)
-            unique.append(r)
-        store.insert(table, [{**r, "updated_by": f"{stamp}:{seed_version}"} for r in unique])
-        store.insert("seed_load", [{"seed_version": seed_version, "table_name": table, "n_rows": len(unique),
+        unique: dict[tuple, dict] = {}
+        for r in rows:                        # the same key twice in one input: the last one wins
+            unique[tuple(r.get(c) for c in t.key)] = r
+        existing = _records(store, t)
+        new, changed = [], 0
+        for k, r in unique.items():
+            cur = existing.get(k)
+            if cur is None:
+                new.append({**r, "updated_by": by})
+                continue
+            differs = any(cur.get(c) != v for c, v in r.items() if c not in t.key)
+            stale = refresh_seeded and cur.get("updated_by") in seeded and \
+                any(cur.get(c) != v for c, v in r.items() if c != "active")
+            if (overwrite and differs) or stale:
+                store.update(table, cur["row"], {**{c: v for c, v in r.items() if c not in t.key},
+                                                 "updated_by": by})
+                changed += 1
+        store.insert(table, new)
+        n = len(new) + changed
+        store.insert("seed_load", [{"seed_version": seed_version, "table_name": table, "n_rows": n,
                                     "file_name": file_name, "overwrite": int(overwrite), "loaded_by": loaded_by}])
-        done[table] = len(unique)
+        done[table] = n
     return done
 
 
@@ -145,20 +154,15 @@ def load_csv_seeds(store, loaded_by: str, overwrite: bool = False) -> dict[str, 
 
 def retire_removed_seeds(store, seeds: dict[str, list[dict]], version: str, seeded: set[str]) -> int:
     """A key a seed wrote that no seed file has any more (e.g. the cockpit's mapping, gone with v3.3) is
-    deleted the insert-only way: a new row with active = 0. Rows whose current version came from the
-    Excel or from Intelek are left alone."""
-    from .config import latest_by_key
-
+    switched off in place: active = 0 on its row. Rows last written by the Excel or by Intelek are left alone."""
     n = 0
     for table, rows in seeds.items():
         t = ddl.CONFIG_TABLES[table]
         keep = {tuple(r.get(k) for k in t.key) for r in rows}
-        gone = [r for r in latest_by_key(store.select(table), t.key)
-                if r.get("updated_by") in seeded and tuple(r.get(k) for k in t.key) not in keep]
-        if gone:
-            store.insert(table, [{**{k: v for k, v in r.items() if k != "inserted_at"}, "active": 0,
-                                  "updated_by": f"seed:{version}"} for r in gone])
-            n += len(gone)
+        for k, r in _records(store, t).items():
+            if r.get("updated_by") in seeded and k not in keep and r.get("active", 1) in (1, True):
+                store.update(table, r["row"], {"active": 0, "updated_by": f"seed:{version}"})
+                n += 1
     return n
 
 

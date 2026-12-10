@@ -521,3 +521,21 @@ def test_a_published_lead_that_turns_out_a_customer_is_disqualified(ch):
     assert status() == "Excluded by engine"
     ch.insert("customer_match_out", [{**row, "run_id": "sf", "origin": "SALESFORCE", "signal": None}])
     assert status() == "Published"
+
+
+def test_update_changes_the_row_in_place_and_a_run_keeps_its_copy(ch):
+    """One record is one row: store.update is an ALTER UPDATE on that pk_row (no second row, inserted_at kept),
+    and a run started before the change reads its copy (DT.2.6), with ClickHouse's own types (Decimal, dates)."""
+    from leadgen.state import RunContext
+    ch.insert("biz_cfg_run_parameter", [{"country": "AT", "parameter": "test_in_place", "value": "1",
+                                         "value_type": "INT", "updated_by": "t"}])
+    (row, stamp), = ch.client.query("SELECT pk_row, inserted_at FROM fld_bizlgn.biz_cfg_run_parameter "
+                                    "WHERE pk_parameter = 'test_in_place'").result_rows
+    ctx = RunContext(ch, "run_in_place", "CAPTURE", "AT", "POOL_SPECIALIST", "t")
+    ctx.freeze_snapshot()
+    ch.update("biz_cfg_run_parameter", row, {"value": "2", "updated_by": "ana"})
+    assert ch.client.query("SELECT pk_row, des_value, updated_by, inserted_at FROM fld_bizlgn.biz_cfg_run_parameter "
+                           "WHERE pk_parameter = 'test_in_place'").result_rows == [(row, "2", "ana", stamp)]
+    snap = ctx.config()
+    assert snap.param("test_in_place") == 1 and snap.rating_bands()          # decimals survive the copy
+    assert RunContext(ch, "run_new", "CAPTURE", "AT", "POOL_SPECIALIST", "t").config().param("test_in_place") == 2

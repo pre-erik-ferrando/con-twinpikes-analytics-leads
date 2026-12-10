@@ -7,5 +7,5 @@ SELECT
     argMax(src.pk_stem, (src.inserted_at, src.updated_by))                                                           AS stem,
     argMax(src.val_active, (src.inserted_at, src.updated_by))             AS is_active
 FROM {{ source('writeback', 'biz_cfg_pool_signal') }} AS src
-GROUP BY src.pk_row
+GROUP BY src.pk_country, src.pk_language, src.pk_profile, src.pk_stem
 HAVING is_active = 1

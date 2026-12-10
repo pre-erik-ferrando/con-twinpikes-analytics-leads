@@ -9,5 +9,5 @@ SELECT
     argMax(toString(src.des_quadrant), (src.inserted_at, src.updated_by))           AS quadrant,
     argMax(src.val_active, (src.inserted_at, src.updated_by))             AS is_active
 FROM {{ source('writeback', 'biz_cfg_strategic_zone') }} AS src
-GROUP BY src.pk_row
+GROUP BY src.pk_country, src.pk_admin_level, src.pk_admin_code
 HAVING is_active = 1

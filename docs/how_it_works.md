@@ -251,16 +251,18 @@ lead generator.
 
 **Reglas que se cumplen en todas partes:**
 
-- **Solo inserción.** Nunca se actualiza ni se borra nada.
-  - La versión vigente de una fila es la última por `(inserted_at, updated_by)`.
-  - "Borrar" una fila de configuración es volver a insertarla con `active = 0`.
+- **Solo inserción en las tablas del motor.** Nunca se actualiza ni se borra nada.
+  - La versión vigente es la última por `(inserted_at, updated_by)`.
   - El histórico completo siempre está ahí.
+- **Las tablas que edita Intelek, en su sitio.** Configuración (`biz_cfg_*`), validación, aprobaciones y
+  peticiones: Intelek modifica y borra sus filas, así que cada `pk_row` es una fila. El motor cambia un
+  registro de configuración en su fila (`active = 0` lo apaga). De la configuración no queda histórico.
 - **Un único contrato.** [ddl.py](../dwh/transf_py/leadgen/ddl.py) define todas las tablas que escribe
   el motor. El fichero de sources de dbt se *genera* a partir de él, y un test falla si se desalinean.
 - **Dos estilos de nombres.** El código usa nombres lógicos (`country`, `notes`). Las tablas que
   Intelek lee o escribe usan los nombres físicos de estilo A (`pk_country`, `des_notes`).
   [store.py](../dwh/transf_py/leadgen/store.py) traduce entre ambos.
-- **Instantánea de configuración.** Cada ejecución congela la configuración al arrancar. Una ejecución
+- **Instantánea de configuración.** Cada ejecución copia la configuración al arrancar. Una ejecución
   reanudada tres días después sigue usando las reglas con las que empezó.
 - **Ámbito de la configuración.** Una fila puede ser para un país y perfil concretos o para todos
   (`NULL`). Gana la específica.
@@ -276,7 +278,7 @@ columna de exportación es una fila de una tabla `biz_cfg_*`. Esas filas entran 
 2. **Nuestros valores por defecto** en [seeds/](../dwh/transf_py/leadgen/seeds), con `seed`. Los
    valores propuestos por nosotros están marcados como `[PROPUESTA]`. El seed nunca sobrescribe un
    valor que alguien ya haya editado.
-3. **Ediciones en Intelek**, que escriben filas nuevas.
+3. **Ediciones en Intelek**, que añaden, modifican o borran filas.
 
 `leadgen.py precheck` comprueba que la configuración está completa antes de una ejecución. Por
 ejemplo, bloquea un perfil cuyas reglas TWP aún no ha enviado.

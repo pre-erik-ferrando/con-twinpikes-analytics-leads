@@ -5,8 +5,9 @@ Intelek. Reglas comunes (DT.2.1):
 
 - Columnas en todas: `country` (nulo = todos los países), `active`, `updated_by`, `inserted_at`.
 - Una fila de un país gana a la de país nulo con la misma clave; una de un perfil, a la de perfil nulo.
-- Solo inserción: se edita insertando una fila nueva; se borra insertándola con `active = 0`. Intelek
-  lee las vistas `biz_cfg_<nombre>_current`.
+- Un registro es una fila (`pk_row`). Intelek la modifica o la borra en su sitio; `active = 0` la apaga
+  sin borrarla. Si una clave aparece en dos filas, vale la más reciente. Intelek lee las vistas
+  `biz_cfg_<nombre>_current`.
 
 ## De dónde salen los valores
 
@@ -20,7 +21,8 @@ Una decisión de TWP que todavía no está en su Excel se inserta como fila nuev
 `twp:<fecha>` (p. ej. `Generalunternehmer` → INCLUDE, 25-11-2026), y se apunta en [Decisiones](decisiones.md).
 
 Cada carga es una versión (`seed_version`) y queda en `ops.seed_load`. Solo inserta las claves que no
-existen: nunca pisa lo que se ha cambiado en Intelek salvo con `--overwrite`.
+existen: nunca pisa lo que se ha cambiado en Intelek salvo con `--overwrite`, que cambia la fila existente
+en su sitio (no añade otra). Una semilla que desaparece del repositorio se apaga (`active = 0`) en su fila.
 
 ## Comprobación previa
 

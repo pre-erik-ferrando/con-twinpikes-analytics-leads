@@ -40,10 +40,12 @@
 
 ## Principios
 
-- **Solo inserción** (DT.1.2): ninguna tabla se actualiza; la fila vigente es la última por
-  `(inserted_at, updated_by)`. Borrar una fila de configuración es insertarla con `active = 0`.
-- **Instantánea**: cada ejecución congela la configuración al arrancar (`ops.config_snapshot`) y la
-  conserva aunque se reanude días después.
+- **Solo inserción** (DT.1.2) en las tablas del motor: ninguna se actualiza; la fila vigente es la última
+  por `(inserted_at, updated_by)`. Las tablas que edita Intelek (`biz_cfg_*`, validación, aprobaciones,
+  peticiones) son la excepción: Intelek modifica y borra sus filas, así que cada `pk_row` es una fila y el
+  motor también cambia un registro de configuración en su fila.
+- **Instantánea**: cada ejecución copia la configuración al arrancar (`ops.config_snapshot_row`) y usa
+  esa copia aunque se reanude días después.
 - **No pagar dos veces**: el crudo de Apify y de las webs se guarda; cada petición al modelo se
   registra antes de enviarse; las respuestas se reutilizan si coinciden empresa, versión del prompt,
   marcas, candidatos, contenido, proveedor y modelo. Un lead ya enriquecido no vuelve al modelo salvo con `enrich --reread`.

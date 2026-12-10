@@ -561,6 +561,45 @@ def test_seed_refreshes_and_retires_only_its_own_rows():
     assert cur == {("M", "a"): "A2", ("X", "x"): "X"}           # refreshed, retired, Excel row kept
 
 
+def test_seed_changes_a_record_in_place_never_a_second_row():
+    """One record is one row (Intelek edits in place): a refreshed, overwritten or retired seed key changes
+    its row, keeps its pk_row and adds none."""
+    from leadgen import seed_loader
+    from leadgen.store import MemoryStore
+    st, vm = MemoryStore(), "biz_cfg_value_map"
+    seed_loader.load(st, {vm: [{"map_name": "M", "source_value": "a", "target_value": "A"},
+                               {"map_name": "M", "source_value": "b", "target_value": "B"}]},
+                     "v1", "t", seed_loader.CSV_SEEDS)
+    new = {vm: [{"map_name": "M", "source_value": "a", "target_value": "A2"}]}
+    seed_loader.load(st, new, "v2", "t", seed_loader.CSV_SEEDS, refresh_seeded=True)
+    seed_loader.retire_removed_seeds(st, new, "v2", seed_loader.csv_seed_stamps(st, "v2"))
+    seed_loader.load(st, {vm: [{"map_name": "M", "source_value": "a", "target_value": "A3"}]}, "v3", "t",
+                     "inputs.xlsx", overwrite=True, stamp="excel")
+    assert [(r["row"], r["source_value"], r["target_value"], r["active"], r["updated_by"]) for r in st.select(vm)] == [
+        (1, "a", "A3", 1, "excel:v3"), (2, "b", "B", 0, "seed:v2")]
+
+
+def test_a_key_entered_twice_resolves_to_its_newest_row():
+    rows = [{"row": 1, "country": None, "rating": "HOT", "min_score": 30, "active": 1, "inserted_at": 1, "updated_by": "a"},
+            {"row": 2, "country": None, "rating": "HOT", "min_score": 35, "active": 1, "inserted_at": 2, "updated_by": "a"}]
+    assert [r["min_score"] for r in latest_by_key(rows, ("country", "rating"))] == [35]
+
+
+def test_a_resumed_run_reads_its_copy_of_the_configuration():
+    """DT.2.6 with in-place edits: a change made in Intelek after the run started does not reach it."""
+    from leadgen.state import RunContext, resume_context
+    from leadgen.store import MemoryStore
+    st = MemoryStore()
+    st.insert("biz_cfg_run_parameter", [{"country": None, "parameter": "crawl_max_pages", "value": "50",
+                                         "value_type": "INT", "updated_by": "seed"}])
+    ctx = RunContext(st, "run_1", "CAPTURE", "AT", "POOL_SPECIALIST", "t")
+    ctx.freeze_snapshot()
+    ctx.set_state("REQUESTED")
+    st.update("biz_cfg_run_parameter", 1, {"value": "5", "updated_by": "ana"})        # Intelek, in place
+    assert resume_context(st, "run_1").config().param("crawl_max_pages") == 50
+    assert RunContext(st, "run_2", "CAPTURE", "AT", "POOL_SPECIALIST", "t").config().param("crawl_max_pages") == 5
+
+
 # --------------------------------------------------------------------------- OpenAI provider (DT.10.1)
 def _oa_response(text=None, status="completed", reason=None, refusal=False, cached=0, written=0):
     content = [{"type": "refusal", "refusal": "no"}] if refusal else [{"type": "output_text", "text": text or "{}"}]

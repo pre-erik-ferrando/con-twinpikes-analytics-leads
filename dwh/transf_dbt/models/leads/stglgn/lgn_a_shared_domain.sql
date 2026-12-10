@@ -7,5 +7,5 @@ SELECT
     argMax(toString(src.des_kind), (src.inserted_at, src.updated_by))               AS kind,
     argMax(src.val_active, (src.inserted_at, src.updated_by))             AS is_active
 FROM {{ source('writeback', 'biz_cfg_shared_domain') }} AS src
-GROUP BY src.pk_row
+GROUP BY src.pk_domain
 HAVING is_active = 1

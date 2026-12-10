@@ -10,7 +10,7 @@ read by Intelek's DataApp. Overview and environment: [README.md](README.md). Spe
 ```
 leadgen.py ──▶ dwh/transf_py/leadgen (engine, Python) ──▶ fld_landinglgn / fld_opslgn / fld_bizlgn.*_out
                                                        ──▶ dbt views src → stg → crp → biz (lgn_v_*) ──▶ Intelek
-Intelek writes biz_cfg_* and biz_lead_validation; the engine reads them (config at the run's snapshot).
+Intelek writes biz_cfg_* and biz_lead_validation; the engine reads them (config: the copy taken at the run's start).
 ```
 
 | Where | What |
@@ -37,8 +37,10 @@ Runs that call Apify or the model cost money and write to the shared DB: the use
 
 - Code, comments, READMEs: English. `docs/outline/`: Spanish. Commit messages: Spanish, `tipo(ámbito): resumen`.
 - Never commit client data (customer extracts, Salesforce status files, the inputs Excel, Salesforce files, leads).
-- Insert-only everywhere: no UPDATE, no DELETE, no FINAL; the current row is argMax by (inserted_at, updated_by).
-  A config "delete" is a new row with active = 0.
+- Insert-only, except the tables Intelek edits (biz_cfg_* and the writeback tables): Intelek modifies and
+  deletes their rows in place, so one pk_row is one row and the engine changes a config record with
+  `store.update`, never with a second row. A natural key with several rows resolves to argMax by
+  (inserted_at, updated_by). Engine tables: no UPDATE, no DELETE, no FINAL.
 - Never invent a parameter: business values are biz_cfg_* rows (seeds or TWP's Excel), marked [PROPUESTA]
   when ours. A new table or column starts in `ddl.py`, then regenerate `_sources.yml`.
 - Logical names in code; style A physical names (pk_/des_/imp_/val_) only in tables Intelek reads or writes,
