@@ -1059,6 +1059,21 @@ def test_the_capture_task_of_intelek_takes_only_country_region_and_subregion(sto
         cli.capture("AT", "Wien", area["area_name"])                     # not in that region
 
 
+def test_save_validation_approves_the_pending_leads_of_every_batch(store, monkeypatch):
+    """Intelek's Save Validation takes no batch (the client's, 15-12-2026): approve-rest on every capture batch."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("leadgen_cli", Path(__file__).resolve().parents[4] / "leadgen.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    monkeypatch.setattr(cli, "store", lambda: store)
+    monkeypatch.setattr(cli, "_credentials", lambda *a, **k: None)
+    seen = []
+    monkeypatch.setattr("leadgen.steps.maintenance.approve_rest", lambda st, b, by: seen.append(b) or (2 if b == "cb_1" else 0))
+    store.insert("capture_batch", [{"capture_batch_id": b, "run_id": "r", "country": "AT", "profile": "POOL_SPECIALIST",
+                                    "source": "SEARCH", "snapshot_id": "s", "requested_by": "x"} for b in ("cb_1", "cb_2")])
+    assert cli.save_validation(by="ops") == {"approved": 2, "by_batch": {"cb_1": 2}} and seen == ["cb_1", "cb_2"]
+
+
 def test_cancelling_a_complete_run_cancels_its_steps(store):
     from leadgen.steps import complete
     _threshold(store, 0.1)

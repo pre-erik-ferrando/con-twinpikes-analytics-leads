@@ -296,12 +296,15 @@ def _batch(capture_batch: str | None) -> str:
                      f"Environment variables: {sorted(os.environ)}")
 
 
-def save_validation(capture_batch: str | None = None, by: str | None = None, credentials_dwh=None) -> dict:
-    """3. Save of the validation (DT.8.1): every lead of the batch still To review becomes Approved."""
+def save_validation(by: str | None = None, credentials_dwh=None) -> dict:
+    """3. Save of the validation (DT.8.1): every lead still To review becomes Approved, in every capture batch (the
+    client's, 15-12-2026: no batch to choose). Per batch from the command line: approve-rest --capture-batch."""
     from leadgen.steps.maintenance import approve_rest
-    capture_batch = _batch(capture_batch)
     _credentials(credentials_dwh)
-    return {"capture_batch_id": capture_batch, "approved": approve_rest(store(), capture_batch, _who(by))}
+    st = store()
+    batches = sorted({r["capture_batch_id"] for r in st.select("capture_batch", columns=["capture_batch_id"])})
+    approved = {b: approve_rest(st, b, _who(by)) for b in batches}
+    return {"approved": sum(approved.values()), "by_batch": {b: n for b, n in approved.items() if n}}
 
 
 def export(capture_batch: str | None = None, out: str = "exports", by: str | None = None,
