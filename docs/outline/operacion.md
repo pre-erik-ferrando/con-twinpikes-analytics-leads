@@ -26,7 +26,10 @@ lista). Necesita la VPN y el `.env`.
    lleva de un estado al siguiente. A mano: `complete --country … --areas … --terms … [--mode …]`.
 2. **Categorías nuevas**: revisar `lgn_v_category_pending` y clasificarlas en `biz_cfg_category_rule`;
    cuentan desde la siguiente ejecución (o `reprocess`, gratis).
-3. **Enriquecimiento**: `enrich --capture-batch cb_… [--mode AUTO|BATCH|DIRECT] [--max-leads N]`.
+3. **Enriquecimiento**: `enrich --capture-batch cb_… [--mode AUTO|BATCH|DIRECT] [--max-leads N] [--only-marked]`.
+   - Desde Intelek: Sales Ops marca `val_enrich = 1` en `biz_lead_validation` (la captación deja una fila
+     PENDING por lead, con 0) y pide una ejecución `ENRICH` con la tanda en `biz_run_request`; `poll` la
+     lanza y solo enriquece los marcados (lo mismo que `--only-marked`).
    - Por encima de 10 USD queda en `NEEDS_APPROVAL`: `approve-cost RUN --amount 25` y `resume RUN`.
      El importe es obligatorio: es lo máximo que la ejecución puede gastar.
    - En modo BATCH queda en `AWAITING_BATCHES`: `resume RUN` hasta que el proveedor termine (minutos u

@@ -21,7 +21,7 @@ from ..matching import MatchConfig, apply_verdicts, match
 from ..normalize import registrable_domain
 from ..response import SchemaError, check_answer, check_schema, technical_review
 from ..state import RunContext, business_views, customer_index, latest, permanent_exclusions, resume_context, \
-    suppressed, is_suppressed, sync_human_decisions
+    suppressed, is_suppressed, sync_human_decisions, current_validations
 from ..store import ENGINE_VIEWS
 from .capture import RunFailed
 from .common import (capture_batch_leads, current_web, deciding_matches, facts_from_google, facts_with_web,
@@ -41,6 +41,7 @@ class EnrichRequest:
     request_id: str | None = None                              # the biz_run_request row it comes from
     approve_cost_usd: float | None = None                      # COST approved with the request (a COMPLETE run's)
     parent_run_id: str | None = None                           # the COMPLETE run it belongs to (steps/complete.py)
+    only_marked: bool = False                                  # only the leads marked enrich = 1 in Intelek (ENRICH)
 
 
 def _fail(ctx, msg):
@@ -51,7 +52,8 @@ def _fail(ctx, msg):
 # --------------------------------------------------------------------------- selection and estimate
 def select_leads(ctx: RunContext, cfg, req: EnrichRequest) -> tuple[list[int], list[int]]:
     """(to_process, reused): included by the filter, not a customer after the first pass, not
-    excluded nor suppressed. Already enriched leads are reused (rescored) unless reread is asked."""
+    excluded nor suppressed and, with only_marked, marked enrich = 1 by Sales Ops (its current row in
+    biz_lead_validation). Already enriched leads are reused (rescored) unless reread is asked."""
     store = ctx.store
     leads = capture_batch_leads(store, req.capture_batch_id)
     filt = latest_filter(store, ctx.country, ctx.profile, leads)
@@ -62,6 +64,9 @@ def select_leads(ctx: RunContext, cfg, req: EnrichRequest) -> tuple[list[int], l
     views = business_views(store, ctx.country, included)
     ok = sorted(b for b in included if not is_customer(matches.get(b)) and b not in excl
                 and b in views and not is_suppressed(views[b], sup))
+    if req.only_marked:
+        vals = current_validations(store, ctx.country, ctx.profile)
+        ok = [b for b in ok if int(vals.get(b, {}).get("enrich") or 0) == 1]
     done = set(current_web(store, ctx.country, ctx.profile, set(ok))) if not req.reread else set()
     to_process = [b for b in ok if b not in done]
     if req.max_leads is not None:

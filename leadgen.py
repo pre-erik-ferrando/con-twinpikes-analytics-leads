@@ -140,7 +140,8 @@ def _capturer(cfg):
     return ApifyCapturer(os.environ["APIFY_TOKEN"], cfg.param("apify_actor_build") or "")
 
 
-def _start_enrich(st, capture_batch_id, by, mode="AUTO", max_leads=None, reread=False, request_id=None):
+def _start_enrich(st, capture_batch_id, by, mode="AUTO", max_leads=None, reread=False, request_id=None,
+                  only_marked=False):
     from leadgen.llm import make_provider
     from leadgen.steps.enrich import EnrichRequest, run_enrich
     from leadgen.vat import PublicVatChecker
@@ -149,7 +150,8 @@ def _start_enrich(st, capture_batch_id, by, mode="AUTO", max_leads=None, reread=
         raise ValueError(f"capture batch {capture_batch_id} not found")
     cfg = _cfg(st, b[0]["country"], b[0]["profile"])
     ctx, summary = run_enrich(st, make_provider(cfg), _crawler(cfg),
-                              EnrichRequest(capture_batch_id, by, mode, max_leads, reread, request_id),
+                              EnrichRequest(capture_batch_id, by, mode, max_leads, reread, request_id,
+                                            only_marked=only_marked),
                               PublicVatChecker.from_config(cfg), make_provider(cfg, check=True))
     return {**summary, "log": ctx.log}
 
@@ -325,6 +327,11 @@ def _launch(st, req: dict) -> dict:
             ctx, summary = run_reprocess(st, req["country"], req["profile"] or "POOL_SPECIALIST", by,
                                          request_id=rid)
             return {"run_id": ctx.run_id, **summary}
+        if kind == "ENRICH":            # the client's (15-12-2026): only the leads Sales Ops marked enrich = 1
+            if not req.get("capture_batch_id"):
+                raise ValueError("an ENRICH request needs its capture_batch_id")
+            return _start_enrich(st, req["capture_batch_id"], by, req["llm_mode"] or "AUTO", request_id=rid,
+                                 only_marked=True)
         if kind == "SCORE_ONLY":
             ctx = RunContext(st, runs.new_id("run"), "SCORE_ONLY", req["country"], req["profile"], by)
             ctx.set_state("REQUESTED", request={"request_id": rid})
@@ -474,7 +481,8 @@ def cmd(ns) -> int:
                 return 0
             time.sleep(float(cfg.param("run_request_poll_interval_s", 60)))
     if c == "enrich":
-        show(_start_enrich(st, ns.capture_batch, user(ns), ns.mode, ns.max_leads, ns.reread))
+        show(_start_enrich(st, ns.capture_batch, user(ns), ns.mode, ns.max_leads, ns.reread,
+                           only_marked=ns.only_marked))
         return 0
     if c == "approve-cost":
         st.insert("biz_run_approval", [{"run_id": ns.run_id, "approval_type": ns.type,
@@ -605,6 +613,7 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("enrich"); s.add_argument("--capture-batch", required=True)
     s.add_argument("--mode", default="AUTO", choices=["AUTO", "BATCH", "DIRECT"])
     s.add_argument("--max-leads", type=int); s.add_argument("--reread", action="store_true")
+    s.add_argument("--only-marked", action="store_true", help="only the leads marked enrich = 1 in Intelek")
     s = sub.add_parser("resume"); s.add_argument("run_id")
     s = sub.add_parser("poll", help="launch the requests of biz_run_request, continue approved runs, collect batches")
     s.add_argument("--loop", action="store_true", help="repeat every run_request_poll_interval_s")

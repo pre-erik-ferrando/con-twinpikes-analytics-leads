@@ -21,7 +21,7 @@ from ..identity import Business, Listing, assign, resolve_alias
 from ..normalize import (name_keys, normalize_category, normalize_phone, normalize_postal_code, normalize_text,
                          registrable_domain)
 from ..state import (resume_context, RunContext, business_views, customer_index, extract_age_days, links, aliases,
-                     sync_human_decisions)
+                     sync_human_decisions, current_validations)
 from ..store import ENGINE_VIEWS
 from .common import area_index, facts_from_google, run_filter, run_match
 
@@ -315,6 +315,7 @@ def evaluate_capture(ctx: RunContext, cfg, business_ids: set[int], source: str, 
     included = sorted(b for b, d in decisions.items() if d["decision"] == "INCLUDE")
     matches = run_match(ctx, cfg, [facts_from_google(views[b]) for b in included], "CAPTURE")
     to_enrich = [b for b in included if matches[b].outcome != "CUSTOMER"]
+    mark_rows(ctx, to_enrich)
     mode = llm.choose_mode(cfg.param("llm_mode_default", "AUTO") or "AUTO", len(to_enrich),
                            int(cfg.param("llm_direct_max_requests", 50)))
     est = cost.enrich_estimate(cfg, len(to_enrich), mode)
@@ -325,6 +326,18 @@ def evaluate_capture(ctx: RunContext, cfg, business_ids: set[int], source: str, 
                "excluded_as_customer": sum(1 for b in included if matches[b].outcome == "CUSTOMER"),
                "pending_enrichment": len(to_enrich), "enrichment_estimate_usd": est}
     return summary
+
+
+def mark_rows(ctx: RunContext, business_ids: list[int]) -> None:
+    """One PENDING row in biz_lead_validation per lead to enrich, with enrich = 0, so Sales Ops marks in Intelek the
+    leads an ENRICH request processes (the client's, 15-12-2026). A lead with a decision already (EXCLUDED or
+    ACCEPTED) keeps it: no row."""
+    current = current_validations(ctx.store, ctx.country, ctx.profile)
+    ctx.store.insert("biz_lead_validation", [{
+        "business_id": b, "profile": ctx.profile, "country": ctx.country, "run_id": ctx.run_id,
+        "capture_batch_id": ctx.capture_batch_id, "decision": "PENDING", "enrich": 0,
+        "reviewed_by": ctx.requested_by} for b in business_ids
+        if current.get(b, {}).get("decision", "PENDING") == "PENDING"])
 
 
 def check_capture_cost(ctx: RunContext, cfg, req: CaptureRequest, n_queries: int, max_places: int) -> float:

@@ -194,7 +194,8 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         C("capture_batch_id"), E("decision", D.VALIDATION_DECISIONS),
         C("exclusion_reason", NS, D.VALIDATION_REASONS), C("subsidiary_code"), C("customer_code"),
         C("duplicate_of", "Nullable(UInt64)"), C("comment"), C("approval_scope", NLC, D.APPROVAL_SCOPES),
-        C("active_filter"), C("reviewed_by", "String"), C("inserted_at", TS, default="now64(3)")],
+        C("active_filter"), C("enrich", "UInt8", default="0"), C("reviewed_by", "String"),
+        C("inserted_at", TS, default="now64(3)")],
         key=("business_id", "profile"), order_by=("row",), style_a=True,
         comment="Sales Ops decision per lead; current = argMax by (inserted_at, reviewed_by)"),
     Table(DB["biz"], "biz_run_approval", [
@@ -209,7 +210,7 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         key=(), order_by=("row",), style_a=True, comment="Businesses that must not be shown again"),
     Table(DB["biz"], "biz_run_request", [
         ROW, C("request_id", "UUID", default="generateUUIDv4()"), E("run_type", D.REQUEST_RUN_TYPES),
-        C("country", LC, D.COUNTRIES), PROFILE, C("search_terms", "Array(String)", default="[]"),
+        C("country", LC, D.COUNTRIES), PROFILE, C("capture_batch_id"), C("search_terms", "Array(String)", default="[]"),
         C("area_ids", "Array(String)", default="[]"), C("max_places_per_search", "UInt16", default="0"),
         C("subdivide", "UInt8", default="0"), E("llm_mode", D.LLM_MODES), C("requested_by", "String"),
         C("inserted_at", TS, default="now64(3)")],

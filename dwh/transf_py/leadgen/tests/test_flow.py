@@ -778,7 +778,7 @@ def test_duplicate_rejection_merges_without_excluding_the_survivor_and_reopen_un
     store.advance(seconds=1)
     _capture(store, ITEMS[:1])                                       # the next run merges a into b
     assert aliases(store) == {a: b}
-    assert "decision" not in current_validations(store, "AT", "POOL_SPECIALIST").get(b, {})   # b untouched
+    assert current_validations(store, "AT", "POOL_SPECIALIST").get(b, {}).get("decision", "PENDING") == "PENDING"  # b untouched
     assert to_review(store, ctx.capture_batch_id) == [b]             # a is gone, b still to review
     store.advance(seconds=1)
     maintenance.reopen(store, ctx.capture_batch_id, a, "ops")        # a mistake: split them again
@@ -974,6 +974,36 @@ def test_a_score_only_request_closes_through_the_states_of_dt_9_2(store):
     out = cli._launch(store, new_requests(store)[0])
     states = [r["state"] for r in store.select("pipeline_run", {"run_id": out["run_id"]})]
     assert states == ["REQUESTED", "SNAPSHOT_FROZEN", "RUNNING", "CLOSED"] and new_requests(store) == []
+
+
+def test_an_enrich_request_enriches_only_the_leads_marked_in_intelek(store):
+    """The client's (15-12-2026): the capture writes one PENDING row with enrich = 0 per lead to enrich; Sales Ops
+    marks enrich = 1 in Intelek (a filter that hides a lead does not mark it) and an ENRICH request processes only
+    the marked ones. A lead already decided keeps its decision: no row."""
+    from leadgen.runs import new_requests
+    from leadgen.steps.enrich import select_leads
+    ctx, cap = _capture(store, ITEMS)
+    rows = store.select("biz_lead_validation", {"capture_batch_id": ctx.capture_batch_id})
+    assert len(rows) == cap["pending_enrichment"] >= 2
+    assert {(r["decision"], r["enrich"]) for r in rows} == {("PENDING", 0)}
+    marked = rows[0]
+    store.update("biz_lead_validation", marked["row"], {"enrich": 1})               # Intelek edits in place
+    store.insert("biz_run_request", [{"run_type": "ENRICH", "request_id": "00000000-0000-0000-0000-000000000003",
+                                      "country": "AT", "profile": "POOL_SPECIALIST", "llm_mode": "DIRECT",
+                                      "capture_batch_id": ctx.capture_batch_id, "requested_by": "ops"}])
+    req = new_requests(store)[0]
+    from leadgen.steps.enrich import EnrichRequest
+    ectx = RunContext(store, "r", "ENRICH", "AT", "POOL_SPECIALIST", "ops", capture_batch_id=ctx.capture_batch_id)
+    assert select_leads(ectx, ectx.config(), EnrichRequest(ctx.capture_batch_id, "ops", only_marked=True)) == \
+        ([marked["business_id"]], [])
+    assert len(select_leads(ectx, ectx.config(), EnrichRequest(ctx.capture_batch_id, "ops"))[0]) == len(rows)
+    assert req["capture_batch_id"] == ctx.capture_batch_id and new_requests(store) == [req]
+    store.advance(seconds=1)
+    reject(store, ctx.capture_batch_id, rows[1]["business_id"], "NOT_VALID", "ops")
+    store.advance(seconds=1)
+    ctx2, _ = _capture(store, ITEMS)                                              # found again in a new batch
+    again = {r["business_id"] for r in store.select("biz_lead_validation", {"capture_batch_id": ctx2.capture_batch_id})}
+    assert rows[1]["business_id"] not in again                                    # its rejection stands
 
 def test_cancelling_a_complete_run_cancels_its_steps(store):
     from leadgen.steps import complete
