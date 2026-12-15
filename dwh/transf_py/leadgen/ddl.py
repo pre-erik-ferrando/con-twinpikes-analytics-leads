@@ -40,6 +40,7 @@ class Col:
     domain: tuple | None = None       # closed domain, validated on insert and by the precheck
     money: bool = False               # style A: imp_
     default: str | None = None
+    language: bool = False            # stored as the language's name (domain.LANGUAGE_NAMES), read as its code
 
 
 @dataclass
@@ -90,8 +91,8 @@ def _cfg(name: str, cols: list[Col], key: tuple[str, ...], comment: str, country
                  comment=comment)
 
 
-def C(name, type_=NS, domain=None, money=False, default=None):
-    return Col(name, type_, domain, money, default)
+def C(name, type_=NS, domain=None, money=False, default=None, language=False):
+    return Col(name, type_, domain, money, default, language)
 
 
 # The primary key of the tables Intelek edits (pk_row): one number per row, max + 1 when it is created.
@@ -110,16 +111,16 @@ PROFILE = C("profile", NLC, D.PROFILES)
 CONFIG_TABLES: dict[str, Table] = {t.name: t for t in [
     _cfg("biz_cfg_profile", [C("profile_code", LC, D.PROFILES), C("label", "String"), C("notes")],
          ("profile_code",), "Lead profiles; only active ones can be launched"),
-    _cfg("biz_cfg_search_term", [C("language", LC, D.LANGUAGES), PROFILE, C("term", "String"),
+    _cfg("biz_cfg_search_term", [C("language", LC, D.LANGUAGES, language=True), PROFILE, C("term", "String"),
                                  C("preselected", "UInt8", default="0"), C("priority", "UInt16", default="100"),
                                  C("notes")],
          ("language", "profile", "term"), "Search terms per country, language and profile (tab Profiles & keywords)"),
     _cfg("biz_cfg_search_area", [C("area_id", "String"), C("parent_area_id"), E("level", D.AREA_LEVELS),
                                  C("admin_code", "String"), C("area_name", "String"), C("region_name"),
-                                 C("default_language"), C("actor_fields", "String"),
+                                 C("default_language", language=True), C("actor_fields", "String"),
                                  C("priority", "UInt16", default="100")],
          ("area_id",), "Search areas: hierarchy, actor fields and official code (tab Admin divisions)"),
-    _cfg("biz_cfg_category_rule", [C("language", NLC, D.LANGUAGES), PROFILE, C("category", "String"),
+    _cfg("biz_cfg_category_rule", [C("language", NLC, D.LANGUAGES, language=True), PROFILE, C("category", "String"),
                                    C("category_normalized", "String"),
                                    E("classification", D.CATEGORY_CLASSES), C("notes")],
          ("language", "profile", "category_normalized"), "Google categories: INCLUDE, EXCLUDE, CONDITIONAL"),
@@ -127,7 +128,7 @@ CONFIG_TABLES: dict[str, Table] = {t.name: t for t in [
                                 E("match_type", D.TITLE_MATCH_TYPES), E("rule_class", D.TITLE_RULE_CLASSES),
                                 E("reason_code", D.TITLE_REASONS), C("notes")],
          ("profile", "pattern_normalized"), "Exclusions by name (tab Name exclusions)"),
-    _cfg("biz_cfg_pool_signal", [C("language", LC, D.LANGUAGES), PROFILE, C("stem", "String")],
+    _cfg("biz_cfg_pool_signal", [C("language", LC, D.LANGUAGES, language=True), PROFILE, C("stem", "String")],
          ("language", "profile", "stem"), "Stems that signal a pool business (tab Pool words)"),
     _cfg("biz_cfg_brand", [C("brand", "String"), E("owner", D.BRAND_OWNERS), C("brand_group", "Nullable(UInt8)"),
                            C("aliases", "Array(String)", default="[]"), C("disambiguation_note"), C("notes")],
@@ -135,7 +136,7 @@ CONFIG_TABLES: dict[str, Table] = {t.name: t for t in [
     _cfg("biz_cfg_shared_domain", [C("domain", "String"), E("kind", D.SHARED_DOMAIN_KINDS)],
          ("domain",), "Social networks, site builders, directories, marketplaces, email providers",
          country_key=False),
-    _cfg("biz_cfg_name_stopword", [C("language", NLC, D.LANGUAGES), C("word", "String")],
+    _cfg("biz_cfg_name_stopword", [C("language", NLC, D.LANGUAGES, language=True), C("word", "String")],
          ("language", "word"), "Generic sector words that do not make a name distinctive"),
     _cfg("biz_cfg_page_priority", [C("pattern", "String"), C("priority", "UInt16", default="100")],
          ("pattern",), "URL path fragments crawled first", country_key=False),

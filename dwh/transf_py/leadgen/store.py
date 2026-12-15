@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Iterable, Protocol
 
 from . import ddl
+from . import domain as D
 
 
 class Store(Protocol):
@@ -89,6 +90,11 @@ def _update_values(table: ddl.Table, row: int, values: dict) -> dict:
         raise KeyError(f"{table.name}: cannot update {sorted(bad)}")
     ddl.validate_domains({table.name: [values]})
     return values
+
+
+def _to_physical(table: ddl.Table, name: str, value):
+    """A language column is stored as the language's name (German), the engine works with its code (de)."""
+    return D.language_name(value) if table.col(name).language else value
 
 
 def _stringify(v):
@@ -231,7 +237,9 @@ class ClickHouseStore:
         prepared = _prepare(t, rows)
         names = list(prepared[0])
         landing = t.db == ddl.DB["landing"]
-        data = [[(_stringify(r[n]) if landing and n != "loaded_at" else r[n]) for n in names] for r in prepared]
+        langs = {n for n in names if t.col(n).language}
+        data = [[(_stringify(r[n]) if landing and n != "loaded_at"
+                  else D.language_name(r[n]) if n in langs else r[n]) for n in names] for r in prepared]
         self.client.insert(t.fqn, data, column_names=[t.physical(n) for n in names])
 
     def update(self, table: str, row: int, values: dict) -> None:
@@ -240,7 +248,7 @@ class ClickHouseStore:
         values = _update_values(t, row, values)
         if not values:
             return
-        params = {f"v{i}": v for i, v in enumerate(values.values())}
+        params = {f"v{i}": _to_physical(t, c, v) for i, (c, v) in enumerate(values.items())}
         sets = ", ".join(f"{t.physical(c)} = %(v{i})s" for i, c in enumerate(values))
         self.client.command(f"ALTER TABLE {t.fqn} UPDATE {sets} WHERE pk_row = %(row)s",
                             parameters={**params, "row": int(row)}, settings={"mutations_sync": 2})
@@ -255,15 +263,18 @@ class ClickHouseStore:
             if v is None:
                 conds.append(f"{phys} IS NULL")
             elif isinstance(v, (list, tuple, set)):
-                params[f"p{i}"] = list(v)
+                params[f"p{i}"] = [_to_physical(t, k, x) for x in v]
                 conds.append(f"{phys} IN %(p{i})s")
             else:
-                params[f"p{i}"] = v
+                params[f"p{i}"] = _to_physical(t, k, v)
                 conds.append(f"{phys} = %(p{i})s")
         if conds:
             sql += " WHERE " + " AND ".join(conds)
         res = self.client.query(sql, parameters=params)
-        return [dict(zip(cols, row)) for row in res.result_rows]
+        langs = {c for c in cols if t.col(c).language}            # few tables have one: the rest as read
+        if not langs:
+            return [dict(zip(cols, row)) for row in res.result_rows]
+        return [{c: (D.language_code(v) if c in langs else v) for c, v in zip(cols, row)} for row in res.result_rows]
 
     def lead_scores(self, country, profile, business_ids=None) -> dict[int, dict]:
         """business_id -> the live score (lgn_f2_score: total, rating, breakdown) and the bucket of each

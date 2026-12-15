@@ -11,6 +11,26 @@ from __future__ import annotations
 COUNTRIES = ("DE", "AT", "CH", "BE", "NL")
 BUILD_COUNTRIES = ("DE", "AT", "CH")
 LANGUAGES = ("de", "fr", "it", "nl", "en")   # en only for the prompt and pool signals
+# What the tables Intelek edits store instead of the code (the client's, 15-12-2026); the engine works with the
+# codes: store.py translates on write and read, the dbt macro lgn_language_code in the staging views.
+LANGUAGE_NAMES = {"de": "German", "fr": "French", "it": "Italian", "nl": "Dutch", "en": "English"}
+
+
+def _languages(value, table: dict):
+    """Each language of a value ("de", or "de/fr" for a bilingual area) through `table`, case aside; anything
+    else is left as it is (the precheck reports it)."""
+    if value is None or not isinstance(value, str):
+        return value
+    parts = [p.strip() for p in value.replace(",", "/").split("/")]
+    return "/".join(table.get(p.lower(), p) for p in parts)
+
+
+def language_name(code):
+    return _languages(code, LANGUAGE_NAMES)
+
+
+def language_code(name):
+    return _languages(name, {v.lower(): k for k, v in LANGUAGE_NAMES.items()})
 
 PROFILES = ("POOL_SPECIALIST", "POOL_SPA", "HVAC", "MASS_MARKET", "POND")
 # Only Pool specialist has rules today; the precheck blocks any other profile without active rules.

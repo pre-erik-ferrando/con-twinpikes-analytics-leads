@@ -33,7 +33,7 @@ classified AS (
 )
 SELECT
     s.country                                AS des_country,
-    s.language                               AS des_language,
+    {{ lgn_language_name('s.language') }} AS des_language,
     s.category_normalized                    AS pk_category_normalized,
     any(s.category)                          AS des_category,
     uniqExact(s.place_id)                    AS val_listings,

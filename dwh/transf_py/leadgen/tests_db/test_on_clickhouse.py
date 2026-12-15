@@ -595,3 +595,19 @@ def test_run_lead_has_each_lead_once_under_the_run_that_owns_its_batch(ch):
              "OR isNotNull(pk_business_id) OR isNull(des_subregion))").result_rows[0][0] == 0
     cancel_run(ch, waiting.run_id, "boss")
     _threshold(ch, 10)
+
+
+def test_languages_are_stored_by_name_and_read_as_codes(ch):
+    """The tables Intelek edits hold German, French…; the engine and the SQL work with de, fr… (the client's,
+    15-12-2026): store.py translates, and the dbt macro lgn_language_code in the staging views."""
+    q = ch.client.query
+    stored = {v for (v,) in q("SELECT DISTINCT pk_language FROM fld_bizlgn.biz_cfg_search_term").result_rows}
+    assert stored and stored <= {"German", "French", "Italian", "Dutch", "English"}
+    assert {r["language"] for r in ch.select("biz_cfg_search_term")} <= {"de", "fr", "it", "nl", "en"}
+    assert ch.select("biz_cfg_search_term", {"language": "de"})                # a filter by code finds the rows
+    area = q("SELECT des_default_language FROM fld_bizlgn.biz_cfg_search_area "
+             "WHERE des_default_language IS NOT NULL LIMIT 1").result_rows[0][0]
+    assert area == "German"
+    assert q("SELECT DISTINCT default_language FROM fld_stglgn.lgn_a_search_area "
+             "WHERE default_language IS NOT NULL").result_rows == [("de",)]
+    assert {v for (v,) in q("SELECT DISTINCT des_language FROM fld_bizlgn.lgn_v_search_area").result_rows} == {"German"}

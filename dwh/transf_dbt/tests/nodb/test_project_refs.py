@@ -67,3 +67,15 @@ def test_joins_use_the_plain_hash_join(path):
         f"{os.path.relpath(path, REPO)}: end it with SETTINGS join_algorithm = 'hash'"
     if re.search(r"\bLEFT\s+JOIN\b", sql):
         assert "join_use_nulls = 1" in last, f"{os.path.relpath(path, REPO)}: LEFT JOIN needs join_use_nulls = 1"
+
+
+def test_language_macro_matches_the_engine():
+    """macros/language.sql translates names and codes with the same pairs as domain.LANGUAGE_NAMES (store.py)."""
+    import ast
+    import sys
+    sys.path.insert(0, os.path.join(REPO, "..", "transf_py"))
+    from leadgen.domain import LANGUAGE_NAMES
+    text = open(os.path.join(REPO, "macros", "language.sql"), encoding="utf-8").read()
+    lists = [ast.literal_eval(x) for x in re.findall(r"\[[^\[\]]*'[^\[\]]*\]", text)]
+    codes, names = list(LANGUAGE_NAMES), list(LANGUAGE_NAMES.values())
+    assert lists == [[n.lower() for n in names], codes, codes, names]

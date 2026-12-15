@@ -9,7 +9,7 @@ SELECT
     a.region_name            AS des_region,
     a.area_name              AS des_subregion,
     a.admin_code             AS des_subregion_code,
-    a.default_language       AS des_language,
+    {{ lgn_language_name('a.default_language') }} AS des_language,
     z.quadrant               AS des_quadrant
 FROM {{ ref('lgn_a_search_area') }} AS a
 LEFT JOIN {{ ref('lgn_a_strategic_zone') }} AS z

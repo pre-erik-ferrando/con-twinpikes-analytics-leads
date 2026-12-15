@@ -24,6 +24,8 @@ Cada carga es una versión (`seed_version`) y queda en `ops.seed_load`. Solo ins
 existen: nunca pisa lo que se ha cambiado en Intelek salvo con `--overwrite`, que cambia la fila existente
 en su sitio (no añade otra). Una semilla que desaparece del repositorio se apaga (`active = 0`) en su fila.
 
+Los idiomas se guardan por su nombre en inglés (German, French, Italian, Dutch, English; un área bilingüe, German/French), no por su código: el motor los traduce a `de`, `fr`… al leer.
+
 ## Comprobación previa
 
 `leadgen.py precheck` (y cada ejecución al arrancar) bloquea si: el perfil no está activo o no tiene
