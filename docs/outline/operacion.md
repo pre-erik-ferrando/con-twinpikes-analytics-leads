@@ -24,6 +24,10 @@ lista). Necesita la VPN y el `.env`.
    que se aprueba en Intelek (`biz_run_approval`, con el `run_…` de la COMPLETE). Después `PHASE_A_RUNNING`,
    `AWAITING_BATCHES` en modo lote, `PHASE_B_RUNNING` y `CLOSED`, todo con el mismo `run_…`; `poll()` la
    lleva de un estado al siguiente. A mano: `complete --country … --areas … --terms … [--mode …]`.
+   **Tarea Capture de Intelek** (`leadgen.capture`, con `Credentials DWH`, `Apify Token` y la clave del
+   modelo): solo pide país, región y subregión (una, por su nombre). Lo demás sale de la configuración: los
+   términos activos marcados pre-seleccionados del país, `default_max_places_per_search`,
+   `subdivide_default` y `llm_mode_default`, perfil POOL_SPECIALIST. Lanza la misma ejecución COMPLETE.
 2. **Categorías nuevas**: revisar `lgn_v_category_pending` y clasificarlas en `biz_cfg_category_rule`;
    cuentan desde la siguiente ejecución (o `reprocess`, gratis).
 3. **Enriquecimiento**: `enrich --capture-batch cb_… [--mode AUTO|BATCH|DIRECT] [--max-leads N] [--only-marked]`.

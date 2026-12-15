@@ -343,6 +343,60 @@ def enrich(country: str | None = None, profile: str | None = None, llm_mode: str
     return out or [{"message": "no lead marked Yes"}]
 
 
+def capture(country: str | None = None, region: str | None = None, subregion: str | None = None,
+            by: str | None = None, credentials_dwh=None, apify_token=None, openai_api_key=None,
+            anthropic_api_key=None) -> dict:
+    """1. Capture of one subregion, as a COMPLETE run (DT.9): Intelek gives Country, Region and Subregion; the rest
+    comes from the configuration: the active pre-selected search terms, default_max_places_per_search,
+    subdivide_default and llm_mode_default (run parameters), profile POOL_SPECIALIST. Above the cost threshold the
+    run waits in NEEDS_APPROVAL; poll continues it once approved."""
+    _credentials(credentials_dwh, apify_token or _runner_value("apify_token"),
+                 openai_api_key or _runner_value("openai_api_key"),
+                 anthropic_api_key or _runner_value("anthropic_api_key"))
+    country = _one(country or _runner_value("country"), "Country")
+    region = _one(region or _runner_value("region"), "Region", required=False)
+    subregion = _one(subregion or _runner_value("subregion"), "Subregion")
+    st = store()
+    profile = "POOL_SPECIALIST"
+    cfg = _cfg(st, country, profile)
+    area = capture_area(cfg, country, region, subregion)
+    terms = [t["term"] for t in cfg.search_terms() if int(t.get("preselected") or 0) == 1]
+    if not terms:
+        raise ValueError(f"no active pre-selected search term for {country} in biz_cfg_search_term")
+    params = {p: cfg.param(p) for p in ("default_max_places_per_search", "subdivide_default", "llm_mode_default")}
+    missing = [p for p, v in params.items() if v is None]
+    if missing:                             # never a value chosen by the code
+        raise ValueError(f"run parameters {', '.join(missing)} are required in biz_cfg_run_parameter")
+    out = _complete(st, country, profile, [area["area_id"]], terms, _who(by), int(params["default_max_places_per_search"]),
+                    bool(int(params["subdivide_default"])), str(params["llm_mode_default"]))
+    return {"area_id": area["area_id"], "terms": terms, **{k: v for k, v in out.items() if k != "log"}}
+
+
+def _one(value, label: str, required: bool = True):
+    """One value of an Intelek variable (a single-item list too)."""
+    value = value[0] if isinstance(value, (list, tuple)) and len(value) == 1 else value
+    if isinstance(value, (list, tuple)):
+        raise ValueError(f"{label}: one value, got {len(value)}")
+    if required and not (isinstance(value, str) and value.strip()):
+        raise ValueError(f"{label} is required")
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def capture_area(cfg, country: str, region: str | None, subregion: str) -> dict:
+    """The active SUBREGION of biz_cfg_search_area named `subregion` (its name, area id or official code), within
+    `region` if given."""
+    def norm(x):
+        return str(x or "").strip().casefold()
+    found = [a for a in cfg.search_areas().values()
+             if a.get("level") == "SUBREGION" and a.get("country") == country
+             and norm(subregion) in (norm(a.get("area_name")), norm(a.get("area_id")), norm(a.get("admin_code")))
+             and (region is None or norm(a.get("region_name")) == norm(region))]
+    if len(found) != 1:
+        raise ValueError(f"subregion {subregion!r} (region {region!r}, {country}): "
+                         f"{'not an active subregion' if not found else f'{len(found)} matches'} in biz_cfg_search_area")
+    return found[0]
+
+
 def _complete(st, country, profile, areas, terms, by, max_places=None, subdivide=False, llm_mode="AUTO",
               request_id=None) -> dict:
     """A COMPLETE run (DT.9): one estimate and approval, then phase A and phase B (steps/complete.py)."""

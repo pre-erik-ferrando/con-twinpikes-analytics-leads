@@ -1039,6 +1039,26 @@ def test_the_enrich_task_of_intelek_enriches_the_marked_leads_of_each_country(st
     assert calls == [(None, {"only_marked": True, "country": "AT", "profile": "POOL_SPECIALIST"})]
 
 
+def test_the_capture_task_of_intelek_takes_only_country_region_and_subregion(store, monkeypatch):
+    """Intelek's task calls leadgen.capture(): the subregion by its name, the rest from the configuration."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("leadgen_cli", Path(__file__).resolve().parents[4] / "leadgen.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    calls = []
+    monkeypatch.setattr(cli, "store", lambda: store)
+    monkeypatch.setattr(cli, "_credentials", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "_complete", lambda *a: calls.append(a) or {"state": "NEEDS_APPROVAL"})
+    cfg = RunContext(store, "", "", "AT", "POOL_SPECIALIST", "").config()
+    area = next(a for a in cfg.search_areas().values() if a["area_id"] == "AT-501")
+    terms = [t["term"] for t in cfg.search_terms() if int(t.get("preselected") or 0) == 1]
+    out = cli.capture("AT", area["region_name"], area["area_name"].upper(), by="ops")
+    assert out["area_id"] == "AT-501" and calls[0][3] == ["AT-501"] and calls[0][4] == terms and terms
+    assert calls[0][6:] == (cfg.param("default_max_places_per_search"), False, cfg.param("llm_mode_default"))
+    with pytest.raises(ValueError, match="not an active subregion"):
+        cli.capture("AT", "Wien", area["area_name"])                     # not in that region
+
+
 def test_cancelling_a_complete_run_cancels_its_steps(store):
     from leadgen.steps import complete
     _threshold(store, 0.1)
