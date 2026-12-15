@@ -14,7 +14,7 @@ upload files, everything is launched from here and the results are read in the l
     python leadgen.py capture --retry RUN_ID                    # a FAILED capture again, paying only what failed
     python leadgen.py import-list FILE.csv --country AT         # an own list of businesses [PROPUESTA]
     python leadgen.py enrich --capture-batch cb_… [--mode AUTO|BATCH|DIRECT] [--max-leads N] [--reread]
-    python leadgen.py enrich --only-marked --country AT          # every lead marked enrich = 1 (Intelek's ENRICH)
+    python leadgen.py enrich --only-marked --country AT          # every lead marked enrich = Yes (Intelek's ENRICH)
     python leadgen.py approve-cost RUN_ID --amount 25          # then: python leadgen.py resume RUN_ID
     python leadgen.py approve-extract RUN_ID                    # a capture without a recent customer extract
     python leadgen.py resume RUN_ID                             # approvals given, or batches finished
@@ -143,7 +143,7 @@ def _capturer(cfg):
 
 def _start_enrich(st, capture_batch_id, by, mode="AUTO", max_leads=None, reread=False, request_id=None,
                   only_marked=False, country=None, profile=None):
-    """An enrichment of one capture batch or, without one (only_marked), of every lead marked enrich = 1 in
+    """An enrichment of one capture batch or, without one (only_marked), of every lead marked enrich = Yes in
     country and profile."""
     from leadgen.llm import make_provider
     from leadgen.steps.enrich import EnrichRequest, run_enrich
@@ -334,7 +334,7 @@ def _launch(st, req: dict) -> dict:
             ctx, summary = run_reprocess(st, req["country"], req["profile"] or "POOL_SPECIALIST", by,
                                          request_id=rid)
             return {"run_id": ctx.run_id, **summary}
-        if kind == "ENRICH":            # the client's (15-12-2026): every lead Sales Ops marked enrich = 1, any batch
+        if kind == "ENRICH":            # the client's (15-12-2026): every lead Sales Ops marked enrich = Yes, any batch
             return _start_enrich(st, None, by, req["llm_mode"] or "AUTO", request_id=rid, only_marked=True,
                                  country=req["country"], profile=req["profile"] or "POOL_SPECIALIST")
         if kind == "SCORE_ONLY":
@@ -619,7 +619,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--country"); s.add_argument("--profile", default="POOL_SPECIALIST")
     s.add_argument("--mode", default="AUTO", choices=["AUTO", "BATCH", "DIRECT"])
     s.add_argument("--max-leads", type=int); s.add_argument("--reread", action="store_true")
-    s.add_argument("--only-marked", action="store_true", help="only the leads marked enrich = 1 in Intelek")
+    s.add_argument("--only-marked", action="store_true", help="only the leads marked enrich = Yes in Intelek")
     s = sub.add_parser("resume"); s.add_argument("run_id")
     s = sub.add_parser("poll", help="launch the requests of biz_run_request, continue approved runs, collect batches")
     s.add_argument("--loop", action="store_true", help="repeat every run_request_poll_interval_s")

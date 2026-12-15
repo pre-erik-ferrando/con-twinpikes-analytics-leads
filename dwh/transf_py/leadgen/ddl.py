@@ -202,7 +202,7 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         E("decision", D.VALIDATION_DECISIONS),
         C("exclusion_reason", NS, D.VALIDATION_REASONS), C("subsidiary_code"), C("customer_code"),
         C("duplicate_of", big_id=True), C("comment"), C("approval_scope", NLC, D.APPROVAL_SCOPES),
-        C("active_filter"), C("enrich", "UInt8", default="0"), C("reviewed_by", "String"),
+        C("active_filter"), E("enrich", D.ENRICH_MARKS, default="'No'"), C("reviewed_by", "String"),
         C("inserted_at", TS, default="now64(3)")],
         key=("business_id", "profile"), order_by=("row",), style_a=True,
         comment="Sales Ops decision per lead; current = argMax by (inserted_at, reviewed_by)"),

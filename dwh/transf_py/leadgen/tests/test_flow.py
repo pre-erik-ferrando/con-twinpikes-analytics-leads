@@ -980,8 +980,8 @@ def test_a_score_only_request_closes_through_the_states_of_dt_9_2(store):
 
 
 def test_an_enrich_request_enriches_only_the_leads_marked_in_intelek(store):
-    """The client's (15-12-2026): the capture writes one PENDING row with enrich = 0 per lead to enrich; Sales Ops
-    marks enrich = 1 in Intelek (a filter that hides a lead does not mark it) and an ENRICH request, with no capture
+    """The client's (15-12-2026): the capture writes one PENDING row with enrich = No per lead to enrich; Sales Ops
+    marks enrich = Yes in Intelek (a filter that hides a lead does not mark it) and an ENRICH request, with no capture
     batch, processes every marked lead of its country and profile, whatever its batch. A lead already decided keeps
     its decision: no row."""
     from leadgen.runs import new_requests
@@ -989,14 +989,14 @@ def test_an_enrich_request_enriches_only_the_leads_marked_in_intelek(store):
     ctx, cap = _capture(store, ITEMS)
     rows = store.select("biz_lead_validation", {"capture_batch_id": ctx.capture_batch_id})
     assert len(rows) == cap["pending_enrichment"] >= 2
-    assert {(r["decision"], r["enrich"]) for r in rows} == {("PENDING", 0)}
+    assert {(r["decision"], r["enrich"]) for r in rows} == {("PENDING", "No")}
     captured = store.select("capture_batch", {"capture_batch_id": ctx.capture_batch_id})[0]["inserted_at"]
     assert {r["captured_at"] for r in rows} == {captured}                          # the batch's date
     # what Sales Ops needs to recognise the lead, as lgn_v_lead shows it (the client's, 15-12-2026)
     assert ("Poolbau Huber", "+43662123456", "https://poolbau-huber.at", "Salzburg", "Salzburg(Stadt)") in \
         {(r["name"], r["phone"], r["website"], r["region"], r["subregion"]) for r in rows}
     marked = rows[0]
-    store.update("biz_lead_validation", marked["row"], {"enrich": 1})               # Intelek edits in place
+    store.update("biz_lead_validation", marked["row"], {"enrich": "Yes"})               # Intelek edits in place
     store.insert("biz_run_request", [{"run_type": "ENRICH", "request_id": "00000000-0000-0000-0000-000000000003",
                                       "country": "AT", "profile": "POOL_SPECIALIST", "llm_mode": "DIRECT",
                                       "requested_by": "ops"}])

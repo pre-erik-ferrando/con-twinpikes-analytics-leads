@@ -41,7 +41,7 @@ class EnrichRequest:
     request_id: str | None = None                              # the biz_run_request row it comes from
     approve_cost_usd: float | None = None                      # COST approved with the request (a COMPLETE run's)
     parent_run_id: str | None = None                           # the COMPLETE run it belongs to (steps/complete.py)
-    only_marked: bool = False                                  # only the leads marked enrich = 1 in Intelek (ENRICH)
+    only_marked: bool = False                                  # only the leads marked enrich = Yes in Intelek (ENRICH)
     country: str | None = None                                 # without a batch (an ENRICH request of Intelek)
     profile: str | None = None
 
@@ -54,11 +54,11 @@ def _fail(ctx, msg):
 # --------------------------------------------------------------------------- selection and estimate
 def select_leads(ctx: RunContext, cfg, req: EnrichRequest) -> tuple[list[int], list[int]]:
     """(to_process, reused): included by the filter, not a customer after the first pass, not
-    excluded nor suppressed and, with only_marked, marked enrich = 1 by Sales Ops (its current row in
+    excluded nor suppressed and, with only_marked, marked enrich = Yes by Sales Ops (its current row in
     biz_lead_validation). Already enriched leads are reused (rescored) unless reread is asked."""
     store = ctx.store
     vals = current_validations(store, ctx.country, ctx.profile) if req.only_marked else {}
-    marked = {b for b, v in vals.items() if int(v.get("enrich") or 0) == 1}
+    marked = {b for b, v in vals.items() if v.get("enrich") == "Yes"}
     leads = capture_batch_leads(store, req.capture_batch_id) if req.capture_batch_id else marked
     filt = latest_filter(store, ctx.country, ctx.profile, leads)
     included = {b for b, r in filt.items() if r["decision"] == "INCLUDE"}
@@ -115,7 +115,7 @@ def run_enrich(store, provider: llm.Provider, crawler: Crawler | None, req: Enri
             raise ValueError(f"capture batch {req.capture_batch_id} not found")
         country, profile = batch[0]["country"], batch[0]["profile"]
     elif req.only_marked and req.country and req.profile:
-        country, profile = req.country, req.profile     # the client's (15-12-2026): every lead marked enrich = 1
+        country, profile = req.country, req.profile     # the client's (15-12-2026): every lead marked enrich = Yes
     else:
         raise ValueError("an enrichment needs its capture batch, or country and profile with only the marked leads")
     ctx = RunContext(store, runs.new_id("run"), "ENRICH", country, profile, req.requested_by,

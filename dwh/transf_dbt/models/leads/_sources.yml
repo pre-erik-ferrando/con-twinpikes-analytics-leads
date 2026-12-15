@@ -711,7 +711,7 @@ sources:
           - name: des_comment
           - name: des_approval_scope
           - name: des_active_filter
-          - name: val_enrich
+          - name: des_enrich
           - name: des_reviewed_by
           - name: inserted_at
       - name: biz_run_approval

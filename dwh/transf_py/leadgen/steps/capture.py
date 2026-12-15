@@ -329,7 +329,7 @@ def evaluate_capture(ctx: RunContext, cfg, business_ids: set[int], source: str, 
 
 
 def mark_rows(ctx: RunContext, business_ids: list[int]) -> None:
-    """One PENDING row in biz_lead_validation per lead to enrich, with enrich = 0, so Sales Ops marks in Intelek the
+    """One PENDING row in biz_lead_validation per lead to enrich, with enrich = No, so Sales Ops marks in Intelek the
     leads an ENRICH request processes (the client's, 15-12-2026). A lead that has a row already (found again in a
     later batch) keeps it: its decision and its mark stay, and it is not listed twice."""
     current = current_validations(ctx.store, ctx.country, ctx.profile)
@@ -339,7 +339,7 @@ def mark_rows(ctx: RunContext, business_ids: list[int]) -> None:
     captured_at = batch[0]["inserted_at"] if batch else None
     ctx.store.insert("biz_lead_validation", [{
         "business_id": b, **cards[b], "profile": ctx.profile, "country": ctx.country, "run_id": ctx.run_id,
-        "capture_batch_id": ctx.capture_batch_id, "captured_at": captured_at, "decision": "PENDING", "enrich": 0,
+        "capture_batch_id": ctx.capture_batch_id, "captured_at": captured_at, "decision": "PENDING", "enrich": "No",
         "reviewed_by": ctx.requested_by} for b in ids])
 
 
