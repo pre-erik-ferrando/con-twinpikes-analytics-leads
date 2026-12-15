@@ -6,7 +6,8 @@
 --   * LEAD with empty run columns: a lead whose batch has no run here (none in normal operation: every batch is
 --     created by a run), so every lead of lgn_v_lead is in this view exactly once;
 --   * AREA: one row per subregion of lgn_v_search_area (pk_area_id, country, region, subregion, code, quadrant
---     in the lead's columns of the same name), so filtering country or region narrows areas and leads together.
+--     in the lead's columns of the same name), so filtering country or region narrows areas and leads together;
+--     des_capture_batch_id is the latest batch that searched it and dt_last_captured_at when (empty: never).
 -- Only runs that are not part of another one: a COMPLETE run's CAPTURE and ENRICH are left out (their cost is the
 -- parent's in lgn_v_run_summary).
 -- A batch's leads go to ONE run, its owner: the run that captured it, or that run's COMPLETE parent. Other runs
@@ -38,6 +39,7 @@ SELECT                                     -- every name explicit: a column of b
     r.pk_run_id AS pk_run_id, r.des_run_type AS des_run_type, r.des_state AS des_state,
     r.des_country AS des_country, r.des_profile AS des_profile,
     if(o.capture_batch_id IS NULL, r.des_capture_batch_id, o.capture_batch_id) AS des_capture_batch_id,
+    CAST(NULL AS Nullable(DateTime64(3))) AS dt_last_captured_at,
     r.des_requested_by AS des_requested_by, r.dt_requested_at AS dt_requested_at,
     r.dt_last_change AS dt_last_change, r.des_message AS des_message,
     r.imp_estimated_usd AS imp_estimated_usd, r.imp_actual_usd AS imp_actual_usd,
@@ -52,7 +54,8 @@ UNION ALL
 SELECT
     'LEAD' AS des_row_type, NULL AS pk_area_id,
     NULL AS pk_run_id, NULL AS des_run_type, NULL AS des_state, l.des_country AS des_country,
-    l.pk_profile AS des_profile, l.des_capture_batch_id AS des_capture_batch_id, NULL AS des_requested_by,
+    l.pk_profile AS des_profile, l.des_capture_batch_id AS des_capture_batch_id, NULL AS dt_last_captured_at,
+    NULL AS des_requested_by,
     NULL AS dt_requested_at, NULL AS dt_last_change, NULL AS des_message, NULL AS imp_estimated_usd,
     NULL AS imp_actual_usd,
     l.* EXCEPT (des_country, des_capture_batch_id)
@@ -75,7 +78,8 @@ UNION ALL
 SELECT
     'AREA' AS des_row_type, a.pk_area_id AS pk_area_id,
     NULL AS pk_run_id, NULL AS des_run_type, NULL AS des_state, a.des_country AS des_country,
-    NULL AS des_profile, NULL AS des_capture_batch_id, NULL AS des_requested_by,
+    NULL AS des_profile, a.des_last_capture_batch_id AS des_capture_batch_id,
+    a.dt_last_captured_at AS dt_last_captured_at, NULL AS des_requested_by,
     NULL AS dt_requested_at, NULL AS dt_last_change, NULL AS des_message, NULL AS imp_estimated_usd,
     NULL AS imp_actual_usd
     {%- for c in lead_cols %},
