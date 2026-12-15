@@ -249,16 +249,34 @@ def poll(credentials_dwh=None, apify_token=None, openai_api_key=None, anthropic_
     return poll_once(st, batches)
 
 
-def save_validation(capture_batch: str, by: str | None = None, credentials_dwh=None) -> dict:
+def _batch(capture_batch: str | None) -> str:
+    """The capture batch a task acts on. Intelek's runner passes only the keys of its json_params named like an
+    argument, so a batch that does not arrive here is reported with the names (never the values: the
+    credentials are among them) of every key the runner had and of the environment variables."""
+    if capture_batch:
+        return capture_batch
+    frame, runner = sys._getframe(1), None
+    while frame is not None and runner is None:
+        runner = frame.f_globals.get("json_params") if frame.f_globals.get("__name__") == "__main__" else None
+        frame = frame.f_back
+    keys = sorted(runner) if isinstance(runner, dict) else "no json_params found"
+    raise ValueError(f"no capture_batch given. Runner json_params keys: {keys}. "
+                     f"Environment variables: {sorted(os.environ)}")
+
+
+def save_validation(capture_batch: str | None = None, by: str | None = None, credentials_dwh=None) -> dict:
     """3. Save of the validation (DT.8.1): every lead of the batch still To review becomes Approved."""
     from leadgen.steps.maintenance import approve_rest
+    capture_batch = _batch(capture_batch)
     _credentials(credentials_dwh)
     return {"capture_batch_id": capture_batch, "approved": approve_rest(store(), capture_batch, _who(by))}
 
 
-def export(capture_batch: str, out: str = "exports", by: str | None = None, credentials_dwh=None) -> dict:
+def export(capture_batch: str | None = None, out: str = "exports", by: str | None = None,
+           credentials_dwh=None) -> dict:
     """4. Export of the batch's approved leads: the Salesforce file; they become Published."""
     from leadgen.steps.export import run_export
+    capture_batch = _batch(capture_batch)
     _credentials(credentials_dwh)
     ctx, summary = run_export(store(), capture_batch, _who(by), Path(out))
     return summary
