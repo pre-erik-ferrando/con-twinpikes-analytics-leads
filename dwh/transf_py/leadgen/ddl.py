@@ -198,7 +198,7 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         # what Sales Ops needs to recognise the lead, copied by the engine when it writes the row (read-only)
         C("name"), C("phone"), C("website"), C("region"), C("subregion"),
         C("profile", LC, D.PROFILES), C("country", LC, D.COUNTRIES), C("run_id", "String"),
-        C("capture_batch_id"), C("captured_at", "Nullable(DateTime64(3))"),        # when the batch was captured
+        C("capture_batch_id"), C("captured_at", TS, default="now64(3)"),        # when the batch was captured
         E("decision", D.VALIDATION_DECISIONS),
         C("exclusion_reason", NS, D.VALIDATION_REASONS), C("subsidiary_code"), C("customer_code"),
         C("duplicate_of", big_id=True), C("comment"), C("approval_scope", NLC, D.APPROVAL_SCOPES),
