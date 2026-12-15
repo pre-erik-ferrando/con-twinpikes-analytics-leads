@@ -296,10 +296,9 @@ def _batch(capture_batch: str | None) -> str:
                      f"Environment variables: {sorted(os.environ)}")
 
 
-def save_validation(by: str | None = None, credentials_dwh=None, capture_batch=None) -> dict:
+def save_validation(by: str | None = None, credentials_dwh=None) -> dict:
     """3. Save of the validation (DT.8.1): every lead still To review becomes Approved, in every capture batch (the
-    client's, 15-12-2026: no batch to choose). Per batch from the command line: approve-rest --capture-batch.
-    `capture_batch` is accepted and ignored: Intelek keeps sending a parameter deleted from the task."""
+    client's, 15-12-2026: no batch to choose). Per batch from the command line: approve-rest --capture-batch."""
     from leadgen.steps.maintenance import approve_rest
     _credentials(credentials_dwh)
     st = store()
@@ -367,12 +366,11 @@ def enrich(country: str | None = None, profile: str | None = None, llm_mode: str
 
 def capture(country: str | None = None, region: str | None = None, subregion: str | None = None,
             by: str | None = None, credentials_dwh=None, apify_token=None, openai_api_key=None,
-            anthropic_api_key=None, max_places=None, areas=None, profile=None, terms=None, subdivide=None) -> dict:
+            anthropic_api_key=None) -> dict:
     """1. Capture of one subregion, as a COMPLETE run (DT.9): Intelek gives Country, Region and Subregion; the rest
     comes from the configuration: the active pre-selected search terms, default_max_places_per_search,
     subdivide_default and llm_mode_default (run parameters), profile POOL_SPECIALIST. Above the cost threshold the
-    run waits in NEEDS_APPROVAL; poll continues it once approved. max_places, areas, profile, terms and subdivide
-    are accepted and ignored: Intelek sends them to this task although they are not among its parameters."""
+    run waits in NEEDS_APPROVAL; poll continues it once approved."""
     _credentials(credentials_dwh, apify_token or _runner_value("apify_token"),
                  openai_api_key or _runner_value("openai_api_key"),
                  anthropic_api_key or _runner_value("anthropic_api_key"))
