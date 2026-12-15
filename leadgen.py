@@ -251,7 +251,8 @@ def poll(credentials_dwh=None, apify_token=None, openai_api_key=None, anthropic_
 
 def _batch(capture_batch: str | None) -> str:
     """The capture batch a task acts on. Intelek's runner passes only the keys of its json_params named like an
-    argument, so a batch that does not arrive here is reported with the names (never the values: the
+    argument, and Intelek names a dashboard variable by its label (`Capture Batch`), so the batch is also read
+    from the runner's json_params by that name. Otherwise the error lists the names (never the values: the
     credentials are among them) of every key the runner had and of the environment variables."""
     if capture_batch:
         return capture_batch
@@ -259,6 +260,12 @@ def _batch(capture_batch: str | None) -> str:
     while frame is not None and runner is None:
         runner = frame.f_globals.get("json_params") if frame.f_globals.get("__name__") == "__main__" else None
         frame = frame.f_back
+    if isinstance(runner, dict):
+        for key, value in runner.items():
+            if str(key).strip().lower().replace(" ", "_") == "capture_batch":
+                value = value[0] if isinstance(value, (list, tuple)) and len(value) == 1 else value
+                if isinstance(value, str) and value.strip():
+                    return value.strip()
     keys = sorted(runner) if isinstance(runner, dict) else "no json_params found"
     raise ValueError(f"no capture_batch given. Runner json_params keys: {keys}. "
                      f"Environment variables: {sorted(os.environ)}")
