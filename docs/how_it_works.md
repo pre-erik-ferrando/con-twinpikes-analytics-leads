@@ -41,7 +41,7 @@ flowchart LR
 
 Cada paso es un comando aparte que lanza una persona. Nada se ejecuta de forma programada.
 
-### Paso 1: Captación (`leadgen.py capture`)
+### Paso 1: Captación (`leadgen.py capture-areas`)
 
 Código: [steps/capture.py](../dwh/transf_py/leadgen/steps/capture.py).
 
@@ -300,7 +300,7 @@ REQUESTED → SNAPSHOT_FROZEN → [NEEDS_APPROVAL] → RUNNING → [AWAITING_BAT
   corta la lectura, vuelve a `AWAITING_BATCHES` y `resume` la repite.
 - **Una a la vez.** No puede haber dos enriquecimientos sin terminar sobre la misma tanda.
 - **Fallos.** Un error o un Ctrl-C deja la ejecución en FAILED, nunca en RUNNING. Una captación fallida
-  se repite con `capture --retry RUN_ID`, que reutiliza las búsquedas ya pagadas. `cancel RUN_ID` cierra
+  se repite con `capture-areas --retry RUN_ID`, que reutiliza las búsquedas ya pagadas. `cancel RUN_ID` cierra
   una ejecución que se quedó a medias (CANCELLED).
 - **Sin solapes.** No pueden correr a la vez dos captaciones sobre áreas que se solapan: la misma
   área, una que contiene a la otra o una contenida en ella.

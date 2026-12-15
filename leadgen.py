@@ -10,8 +10,8 @@ upload files, everything is launched from here and the results are read in the l
         --sql "SELECT geom, AGS, GEN FROM vg250_krs WHERE GF = 4"   # DE/CH packages -> load-geo input
     python leadgen.py load-customers FILE --country AT --source-system TWP_SHEET_AT --extract-date 2026-11-01
     python leadgen.py precheck --country AT --profile POOL_SPECIALIST --areas AT-501 --terms Poolbau
-    python leadgen.py capture --country AT --profile POOL_SPECIALIST --areas AT-501,AT-502 --terms Poolbau,Poolshop
-    python leadgen.py capture --retry RUN_ID                    # a FAILED capture again, paying only what failed
+    python leadgen.py capture-areas --country AT --profile POOL_SPECIALIST --areas AT-501,AT-502 --terms Poolbau,Poolshop
+    python leadgen.py capture-areas --retry RUN_ID                    # a FAILED capture again, paying only what failed
     python leadgen.py import-list FILE.csv --country AT         # an own list of businesses [PROPUESTA]
     python leadgen.py enrich --capture-batch cb_… [--mode AUTO|BATCH|DIRECT] [--max-leads N] [--reread]
     python leadgen.py enrich --only-marked --country AT          # every lead marked enrich = Yes (Intelek's ENRICH)
@@ -526,22 +526,23 @@ def cmd(ns) -> int:
         show(_complete(st, ns.country, ns.profile, _list(ns.areas), _list(ns.terms), user(ns), ns.max_places,
                        ns.subdivide, ns.mode))
         return 0
-    if c in ("capture", "import-list"):
+    if c in ("capture-areas", "import-list"):
         from leadgen.steps.capture import CaptureRequest, run_capture, run_import_list
-        if c == "capture" and ns.retry:          # the failed run's own request, its paid calls reused
+        if c == "capture-areas" and ns.retry:          # the failed run's own request, its paid calls reused
             first = min(st.select("pipeline_run", {"run_id": ns.retry}) or [{}], key=lambda r: r.get("inserted_at", 0))
             if first.get("run_type") != "CAPTURE":
                 raise ValueError(f"{ns.retry} is not a capture run")
             req = CaptureRequest(**{**json.loads(first["request_json"]), "requested_by": user(ns), "retry_of": ns.retry})
-        elif c == "capture":
+        elif c == "capture-areas":
             if not (ns.country and ns.areas and ns.terms):
                 raise ValueError("capture needs --country, --areas and --terms (or --retry RUN_ID)")
             req = CaptureRequest(ns.country, ns.profile, _list(ns.areas), _list(ns.terms), user(ns),
                                  ns.max_places, ns.subdivide, approve_stale_extract=ns.approve_stale_extract,
                                  approve_cost_usd=ns.approve_cost)
-        cfg = _cfg(st, req.country if c == "capture" else ns.country, req.profile if c == "capture" else ns.profile)
+        cfg = _cfg(st, req.country if c == "capture-areas" else ns.country,
+                   req.profile if c == "capture-areas" else ns.profile)
         cap = _capturer(cfg)
-        if c == "capture":
+        if c == "capture-areas":
             ctx, summary = run_capture(st, cap, req)
         else:
             file_id, rows = loaders.load_import_list(st, Path(ns.file), ns.country, ns.profile, user(ns))
@@ -682,7 +683,8 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("load-sf-status"); s.add_argument("file")
     s = sub.add_parser("precheck"); s.add_argument("--country", required=True)
     s.add_argument("--profile", default="POOL_SPECIALIST"); s.add_argument("--areas"); s.add_argument("--terms")
-    s = sub.add_parser("capture"); s.add_argument("--country")
+    # not "capture": that name is the function of Intelek's Capture task (capture(), above)
+    s = sub.add_parser("capture-areas"); s.add_argument("--country")
     s.add_argument("--profile", default="POOL_SPECIALIST"); s.add_argument("--areas")
     s.add_argument("--terms"); s.add_argument("--max-places", type=int)
     s.add_argument("--retry", metavar="RUN_ID", help="a FAILED or CANCELLED capture again, with its request: the "

@@ -462,7 +462,7 @@ def _search(ctx: RunContext, cfg, req: CaptureRequest, capturer: apify.Capturer,
     except RunFailed:
         raise
     except BaseException as e:                # any error, Ctrl-C too, ends the run in FAILED with its reason
-        ctx.set_state("FAILED", f"{type(e).__name__}: {e}; `capture --retry {ctx.run_id}` reuses what was paid")
+        ctx.set_state("FAILED", f"{type(e).__name__}: {e}; `capture-areas --retry {ctx.run_id}` reuses what was paid")
         raise
     ctx.set_state("CLOSED", json.dumps(summary))
     return ctx, summary

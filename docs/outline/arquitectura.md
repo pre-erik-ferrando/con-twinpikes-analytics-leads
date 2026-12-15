@@ -51,7 +51,7 @@
   marcas, candidatos, contenido, proveedor y modelo. Un lead ya enriquecido no vuelve al modelo salvo con `enrich --reread`.
   Cada lote lleva su id como etiqueta en el proveedor: si el envío se corta, `resume` encuentra los que
   llegaron y envía solo los que faltan. No puede haber dos enriquecimientos sin terminar sobre la misma
-  tanda. Una captación fallida se repite con `capture --retry`, que reutiliza las búsquedas ya pagadas.
+  tanda. Una captación fallida se repite con `capture-areas --retry`, que reutiliza las búsquedas ya pagadas.
 - **Fallos**: un error o un Ctrl-C deja la ejecución en FAILED, nunca en RUNNING; `cancel` cierra una
   que se quedó a medias.
 - **Bloqueo por áreas**: una captación solo se rechaza si comparte áreas (la misma, una que la contiene

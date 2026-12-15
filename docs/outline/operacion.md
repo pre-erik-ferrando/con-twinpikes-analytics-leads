@@ -6,7 +6,7 @@ lista). Necesita la VPN y el `.env`.
 ## Cada semana, antes del día 1 de llamadas
 
 1. **Captación**, con las zonas y el perfil del One2One:
-   `capture --country AT --areas AT-501,AT-502 --terms Poolbau,Poolshop [--max-places 50] [--subdivide]`.
+   `capture-areas --country AT --areas AT-501,AT-502 --terms Poolbau,Poolshop [--max-places 50] [--subdivide]`.
    Cada zona se envía a Apify como su contorno oficial (cargado con `load-geo`); una zona sin contorno
    hace fallar la captación antes de gastar. Devuelve la tanda (`cb_…`), encontrados, excluidos y la estimación del enriquecimiento.
    Si el país no tiene extracto de clientes o tiene más de 7 días, o si la estimación de Apify (consultas ×
@@ -15,7 +15,7 @@ lista). Necesita la VPN y el `.env`.
    después `resume RUN`. También se puede aprobar al lanzarla, con `--approve-stale-extract` o
    `--approve-cost USD`. Mientras espera, sus zonas quedan ocupadas: si no se va a aprobar, `cancel RUN`.
    Igual en `import-list`.
-   Si la captación falla a medias (Apify caído, Ctrl-C), `capture --retry RUN` la repite con la misma
+   Si la captación falla a medias (Apify caído, Ctrl-C), `capture-areas --retry RUN` la repite con la misma
    petición y solo paga las búsquedas que no terminaron: las demás se leen de `gmaps_place`.
    **Desde Intelek** (DT.9.1): la petición se escribe en `biz_run_request` (`run_type` COMPLETE, país,
    perfil, términos, zonas, tope, subdividir, modo del modelo) y `poll()`, programado cada minuto, la
