@@ -232,6 +232,10 @@ def _credentials(credentials_dwh=None, apify_token=None, openai_api_key=None, an
         if value not in (None, "") and not os.environ.get(var):
             os.environ[var] = str(value)
     load_dotenv(ROOT / ".env")
+    if not os.environ.get("DBT_CH_HOST"):            # the task has no `Credentials DWH`: say what it was given
+        runner = _runner_params()
+        raise ValueError("no ClickHouse credentials: add the secret `Credentials DWH` to the task. Runner "
+                         f"json_params keys: {sorted(runner) if runner is not None else 'no json_params found'}")
 
 
 def poll(credentials_dwh=None, apify_token=None, openai_api_key=None, anthropic_api_key=None) -> list[dict]:
