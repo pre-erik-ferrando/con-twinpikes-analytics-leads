@@ -539,3 +539,46 @@ def test_update_changes_the_row_in_place_and_a_run_keeps_its_copy(ch):
     snap = ctx.config()
     assert snap.param("test_in_place") == 1 and snap.rating_bands()          # decimals survive the copy
     assert RunContext(ch, "run_new", "CAPTURE", "AT", "POOL_SPECIALIST", "t").config().param("test_in_place") == 2
+
+
+def test_run_lead_has_each_lead_once_under_the_run_that_owns_its_batch(ch):
+    """lgn_v_run_lead (an Intelek dashboard reads one view): a COMPLETE run owns its capture's batch, its CAPTURE
+    and ENRICH parts are not rows, a run waiting for approval is one row without leads, and every lead of
+    lgn_v_lead is there exactly once (the dbt tests assert_run_lead_*)."""
+    from leadgen.steps import complete
+    from leadgen.steps.maintenance import cancel_run
+    from ..tests.test_flow import _threshold
+    _threshold(ch, 0.1)
+    eng = complete.Engine(FakeCapturer(ITEMS[:2]), FakeProvider(), crawler())
+    req = complete.CompleteRequest("AT", "POOL_SPECIALIST", ["AT-501"], ["Poolbau"], "sales.ops", 20, llm_mode="DIRECT")
+    ctx, s = complete.start(ch, eng, req)
+    ch.insert("biz_run_approval", [
+        {"run_id": ctx.run_id, "approval_type": "STALE_CUSTOMER_EXTRACT", "approved_by": "boss"},
+        {"run_id": ctx.run_id, "approval_type": "COST", "approved_amount_usd": s["estimate_usd"], "approved_by": "boss"}])
+    ctx, _ = complete.advance(ch, eng, ctx.run_id)
+    assert ctx.state == "CLOSED" and ctx.capture_batch_id
+    waiting, _ = complete.start(ch, complete.Engine(FakeCapturer([]), FakeProvider(), crawler()), req)
+    assert waiting.state == "NEEDS_APPROVAL"
+
+    r = _dbt("build", "--select", "lgn_v_run_lead+")              # the view and its tests
+    q = ch.client.query
+    if r.returncode != 0:
+        bad = q("SELECT l.pk_business_id, l.pk_profile, l.des_capture_batch_id, groupArray(rl.pk_run_id) "
+                "FROM fld_bizlgn.lgn_v_lead AS l LEFT JOIN fld_bizlgn.lgn_v_run_lead AS rl "
+                "ON rl.pk_business_id = l.pk_business_id AND rl.pk_profile = l.pk_profile "
+                "GROUP BY 1, 2, 3 HAVING length(groupArray(rl.pk_run_id)) != 1").result_rows
+        owners = q("SELECT capture_batch_id, run_id FROM fld_opslgn.capture_batch").result_rows
+        runs = q("SELECT run_id, run_type, state, request_json FROM fld_opslgn.pipeline_run "
+                 "WHERE state = 'REQUESTED'").result_rows
+        pytest.fail(f"leads not once: {bad}\nbatches: {owners}\nruns: {runs}\n{r.stdout[-3000:]}")
+    rows = q("SELECT pk_run_id, pk_business_id FROM fld_bizlgn.lgn_v_run_lead "
+             "WHERE pk_run_id IN %(ids)s", parameters={"ids": [ctx.run_id, waiting.run_id]}).result_rows
+    batch = {b for (b,) in q("SELECT pk_business_id FROM fld_bizlgn.lgn_v_lead WHERE des_capture_batch_id = "
+                             "%(cb)s", parameters={"cb": ctx.capture_batch_id}).result_rows}
+    assert batch and sorted(b for run, b in rows if run == ctx.run_id) == sorted(batch)
+    assert [b for run, b in rows if run == waiting.run_id] == [None]
+    kids = [k["run_id"] for k in complete._children(ch, ctx.run_id).values()]
+    assert q("SELECT count() FROM fld_bizlgn.lgn_v_run_lead WHERE pk_run_id IN %(k)s",
+             parameters={"k": kids}).result_rows[0][0] == 0
+    cancel_run(ch, waiting.run_id, "boss")
+    _threshold(ch, 10)
