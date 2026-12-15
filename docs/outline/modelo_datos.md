@@ -3,7 +3,7 @@
 El contrato de cada tabla que escriben el motor o Intelek está en un solo sitio,
 [`ddl.py`](../../dwh/transf_py/leadgen/ddl.py); las fuentes de dbt se generan de él. Nombres lógicos en el
 código; en las tablas que lee o escribe Intelek (`biz_cfg_*`, `biz_lead_validation`, `lgn_v_*`), nombres
-físicos de estilo A: clave `pk_`, texto `des_`, importe `imp_`, resto `val_`, fechas `dt_`.
+físicos de estilo A: clave `pk_`, texto `des_`, importe `imp_`, resto `val_`, fechas `dt_`. El país es siempre `des_country`, también donde es parte de la clave (desde el 15-12-2026).
 
 ## fld_landinglgn (tal cual)
 

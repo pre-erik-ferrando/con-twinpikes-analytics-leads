@@ -69,7 +69,7 @@ def test_seed_never_overwrites_an_intelek_edit():
 def test_style_a_physical_names():
     t = ddl.CONFIG_TABLES["biz_cfg_search_term"]
     assert [t.physical(c) for c in ("country", "language", "term", "priority", "active", "notes", "updated_by",
-                                    "inserted_at")] == ["pk_country", "pk_language", "pk_term", "val_priority",
+                                    "inserted_at")] == ["des_country", "pk_language", "pk_term", "val_priority",
                                                         "val_active", "des_notes", "updated_by", "inserted_at"]
     assert ddl.CONFIG_TABLES["biz_cfg_strategic_zone"].physical("market_eur") == "imp_market_eur"
 

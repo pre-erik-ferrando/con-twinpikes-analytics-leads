@@ -27,7 +27,7 @@ def test_insert_uses_physical_names_and_leaves_server_defaults_out():
                                                        "updated_by": "seed"}])
     table, data, cols = c.inserts[0]
     assert table == "fld_bizlgn.biz_cfg_rating_band"
-    assert cols == ["pk_row", "pk_country", "pk_rating", "val_min_score", "updated_by"]   # active, inserted_at: server
+    assert cols == ["pk_row", "des_country", "pk_rating", "val_min_score", "updated_by"]   # active, inserted_at: server
     assert data == [[8, None, "HOT", 30, "seed"]]                                    # pk_row: max + 1
 
 

@@ -9,7 +9,7 @@ WITH found AS (
     FROM {{ ref('lgn_d_business') }} AS b
 )
 SELECT
-    c.country                                                AS pk_country,
+    c.country                                                AS des_country,
     c.source                                                 AS pk_source,
     c.name                                                   AS pk_name,
     c.expected                                               AS des_expected,

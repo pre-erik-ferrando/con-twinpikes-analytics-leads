@@ -70,6 +70,8 @@ class Table:
         c = self.col(name)
         if c.physical_name:
             return c.physical_name
+        if name == "country":                    # des_country in every table, key or not (unified 15-12-2026)
+            return "des_country"
         if name in self.key or name == "row":
             return f"pk_{name}"
         if c.money:

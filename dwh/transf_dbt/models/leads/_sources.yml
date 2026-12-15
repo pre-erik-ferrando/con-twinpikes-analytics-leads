@@ -400,7 +400,7 @@ sources:
         description: "Lead profiles; only active ones can be launched"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_profile_code
           - name: des_label
           - name: des_notes
@@ -411,7 +411,7 @@ sources:
         description: "Search terms per country, language and profile (tab Profiles & keywords)"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_language
           - name: pk_profile
           - name: pk_term
@@ -425,7 +425,7 @@ sources:
         description: "Search areas: hierarchy, actor fields and official code (tab Admin divisions)"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_area_id
           - name: des_parent_area_id
           - name: des_level
@@ -442,7 +442,7 @@ sources:
         description: "Google categories: INCLUDE, EXCLUDE, CONDITIONAL"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_language
           - name: pk_profile
           - name: des_category
@@ -456,7 +456,7 @@ sources:
         description: "Exclusions by name (tab Name exclusions)"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_profile
           - name: des_pattern
           - name: pk_pattern_normalized
@@ -471,7 +471,7 @@ sources:
         description: "Stems that signal a pool business (tab Pool words)"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_language
           - name: pk_profile
           - name: pk_stem
@@ -482,7 +482,7 @@ sources:
         description: "Competitor brands (groups 1-3) and Fluidra brands (tab Brands)"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_brand
           - name: des_owner
           - name: val_brand_group
@@ -506,7 +506,7 @@ sources:
         description: "Generic sector words that do not make a name distinctive"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_language
           - name: pk_word
           - name: val_active
@@ -526,7 +526,7 @@ sources:
         description: "Customer matching signals and thresholds"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_signal
           - name: des_strength
           - name: val_threshold
@@ -554,7 +554,7 @@ sources:
         description: "TWP's quadrant of every subregion (tab Admin divisions, column Zone)"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_admin_level
           - name: pk_admin_code
           - name: des_admin_name
@@ -569,7 +569,7 @@ sources:
         description: "Points per factor and bucket (tab Scoring)"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_profile
           - name: pk_factor
           - name: pk_bucket_code
@@ -583,7 +583,7 @@ sources:
         description: "Rating thresholds (>=), increasing from COLD to HOT"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_rating
           - name: val_min_score
           - name: val_active
@@ -605,7 +605,7 @@ sources:
         description: "Business type -> Salesforce Category of Interest; first matching row wins"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_rule_order
           - name: des_offering
           - name: des_company_type
@@ -618,7 +618,7 @@ sources:
         description: "Salesforce owner per subregion; subregion_code NULL = country default"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_subregion_code
           - name: des_owner_first_name
           - name: des_owner_last_name
@@ -629,7 +629,7 @@ sources:
         description: "Columns of the output files (tab Salesforce and MC export)"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_target
           - name: pk_column_order
           - name: des_column_name
@@ -645,7 +645,7 @@ sources:
         description: "Value translations when reading files and exporting"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_map_name
           - name: pk_source_value
           - name: des_target_value
@@ -656,7 +656,7 @@ sources:
         description: "Legal forms removed from names, longest first"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_form_normalized
           - name: val_active
           - name: updated_by
@@ -665,7 +665,7 @@ sources:
         description: "Acceptance control set (DF.12)"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_source
           - name: pk_name
           - name: des_domain
@@ -679,7 +679,7 @@ sources:
         description: "Spending caps, crawl limits, model and other technical parameters (Annex B.22)"
         columns:
           - name: pk_row
-          - name: pk_country
+          - name: des_country
           - name: pk_parameter
           - name: des_value
           - name: des_value_type
