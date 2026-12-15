@@ -584,9 +584,14 @@ def test_run_lead_has_each_lead_once_under_the_run_that_owns_its_batch(ch):
                             "AND table = 'lgn_v_run_lead' ORDER BY position").result_rows]
     lead = [c for (c,) in q("SELECT name FROM system.columns WHERE database = 'fld_bizlgn' "
                             "AND table = 'lgn_v_lead' ORDER BY position").result_rows]
-    run = ["pk_run_id", "des_run_type", "des_state", "des_country", "des_profile", "des_capture_batch_id",
+    run = ["des_row_type", "pk_area_id", "pk_run_id", "des_run_type", "des_state", "des_country", "des_profile", "des_capture_batch_id",
            "des_requested_by", "dt_requested_at", "dt_last_change", "des_message", "imp_estimated_usd",
            "imp_actual_usd"]
     assert cols == run + [c for c in lead if c not in ("des_country", "des_capture_batch_id")]   # plain names
+    kinds = dict(q("SELECT des_row_type, count() FROM fld_bizlgn.lgn_v_run_lead GROUP BY 1").result_rows)
+    areas = q("SELECT count() FROM fld_bizlgn.lgn_v_search_area").result_rows[0][0]
+    assert areas and kinds["AREA"] == areas and kinds["RUN"] >= 1 and kinds["LEAD"] >= len(batch)
+    assert q("SELECT count() FROM fld_bizlgn.lgn_v_run_lead WHERE des_row_type = 'AREA' AND (isNotNull(pk_run_id) "
+             "OR isNotNull(pk_business_id) OR isNull(des_subregion))").result_rows[0][0] == 0
     cancel_run(ch, waiting.run_id, "boss")
     _threshold(ch, 10)

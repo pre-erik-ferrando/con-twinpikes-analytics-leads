@@ -1,9 +1,12 @@
 {{ config(materialized='view') }}
--- Runs and their leads in one view, because an Intelek dashboard reads a single view (DT.8.2, DT.9.1):
---   * one row per lead of a run, with the run's columns;
---   * one row with empty lead columns for a run without leads (waiting for approval, capturing, SCORE_ONLY);
---   * one row with empty run columns for a lead whose batch has no run here (none in normal operation: every
---     batch is created by a run), so every lead of lgn_v_lead is in this view exactly once.
+-- Runs, their leads and the areas to search in one view, because an Intelek dashboard reads a single view
+-- (DT.8.2, DT.9.1). des_row_type tells them apart:
+--   * LEAD: one row per lead of a run, with the run's columns;
+--   * RUN: one row with empty lead columns for a run without leads (waiting for approval, capturing, SCORE_ONLY);
+--   * LEAD with empty run columns: a lead whose batch has no run here (none in normal operation: every batch is
+--     created by a run), so every lead of lgn_v_lead is in this view exactly once;
+--   * AREA: one row per subregion of lgn_v_search_area (pk_area_id, country, region, subregion, code, quadrant
+--     in the lead's columns of the same name), so filtering country or region narrows areas and leads together.
 -- Only runs that are not part of another one: a COMPLETE run's CAPTURE and ENRICH are left out (their cost is the
 -- parent's in lgn_v_run_summary).
 -- A batch's leads go to ONE run, its owner: the run that captured it, or that run's COMPLETE parent. Other runs
@@ -31,6 +34,7 @@ owner AS (      -- one row per batch whose owner run is in `top`
     WHERE x.run_id IN (SELECT t.pk_run_id FROM top AS t)
 )
 SELECT                                     -- every name explicit: a column of both r and l would be `r.x`
+    if(l.pk_business_id IS NULL, 'RUN', 'LEAD') AS des_row_type, CAST(NULL AS Nullable(String)) AS pk_area_id,
     r.pk_run_id AS pk_run_id, r.des_run_type AS des_run_type, r.des_state AS des_state,
     r.des_country AS des_country, r.des_profile AS des_profile,
     if(o.capture_batch_id IS NULL, r.des_capture_batch_id, o.capture_batch_id) AS des_capture_batch_id,
@@ -46,6 +50,7 @@ SETTINGS join_use_nulls = 1, join_algorithm = 'hash'
 UNION ALL
 
 SELECT
+    'LEAD' AS des_row_type, NULL AS pk_area_id,
     NULL AS pk_run_id, NULL AS des_run_type, NULL AS des_state, l.des_country AS des_country,
     l.pk_profile AS des_profile, l.des_capture_batch_id AS des_capture_batch_id, NULL AS des_requested_by,
     NULL AS dt_requested_at, NULL AS dt_last_change, NULL AS des_message, NULL AS imp_estimated_usd,
@@ -53,4 +58,28 @@ SELECT
     l.* EXCEPT (des_country, des_capture_batch_id)
 FROM {{ ref('lgn_v_lead') }} AS l
 WHERE l.des_capture_batch_id NOT IN (SELECT o.capture_batch_id FROM owner AS o)
+SETTINGS join_use_nulls = 1, join_algorithm = 'hash'
+
+UNION ALL
+
+{#- the lead's columns, in lgn_v_lead's order, empty except the geography: listed from the built view, so the
+    area rows do not read it (a third copy of lgn_v_lead makes the query plan too big for ClickHouse) -#}
+{%- set geo = {'des_region': 'a.des_region', 'des_subregion': 'a.des_subregion',
+               'des_subregion_code': 'a.des_subregion_code', 'des_quadrant': 'a.des_quadrant'} -%}
+{%- set lead_cols = [] -%}
+{%- if execute -%}
+  {%- for c in adapter.get_columns_in_relation(ref('lgn_v_lead')) -%}
+    {%- if c.name not in ('des_country', 'des_capture_batch_id') -%}{%- do lead_cols.append(c.name) -%}{%- endif -%}
+  {%- endfor -%}
+{%- endif %}
+SELECT
+    'AREA' AS des_row_type, a.pk_area_id AS pk_area_id,
+    NULL AS pk_run_id, NULL AS des_run_type, NULL AS des_state, a.des_country AS des_country,
+    NULL AS des_profile, NULL AS des_capture_batch_id, NULL AS des_requested_by,
+    NULL AS dt_requested_at, NULL AS dt_last_change, NULL AS des_message, NULL AS imp_estimated_usd,
+    NULL AS imp_actual_usd
+    {%- for c in lead_cols %},
+    {{ geo.get(c, 'NULL') }} AS {{ c }}
+    {%- endfor %}
+FROM {{ ref('lgn_v_search_area') }} AS a
 SETTINGS join_use_nulls = 1, join_algorithm = 'hash'
