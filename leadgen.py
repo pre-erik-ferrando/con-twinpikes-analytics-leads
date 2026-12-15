@@ -302,8 +302,26 @@ def save_validation(by: str | None = None, credentials_dwh=None) -> dict:
     from leadgen.steps.maintenance import approve_rest
     _credentials(credentials_dwh)
     st = store()
-    batches = sorted({r["capture_batch_id"] for r in st.select("capture_batch", columns=["capture_batch_id"])})
-    approved = {b: approve_rest(st, b, _who(by)) for b in batches}
+    groups: dict[tuple, list[str]] = {}
+    for r in st.select("capture_batch", columns=["capture_batch_id", "country", "profile"]):
+        groups.setdefault((r["country"], r["profile"]), []).append(r["capture_batch_id"])
+    approved: dict[str, int] = {}
+    for (country, profile), batches in sorted(groups.items()):
+        # one VALIDATION run per country and profile, so the task leaves a trace in lgn_v_run_summary even when
+        # it approves nothing (Intelek shows no log of a task that succeeds)
+        ctx = RunContext(st, runs.new_id("run"), "VALIDATION", country, profile, _who(by))
+        ctx.set_state("REQUESTED", request={"task": "save_validation", "capture_batches": sorted(set(batches))})
+        ctx.freeze_snapshot()
+        ctx.set_state("SNAPSHOT_FROZEN")
+        ctx.set_state("RUNNING")
+        try:
+            done = {b: approve_rest(st, b, _who(by)) for b in sorted(set(batches))}
+        except Exception as e:
+            ctx.set_state("FAILED", f"{type(e).__name__}: {e}")
+            raise
+        approved.update(done)
+        ctx.set_state("CLOSED", f"approved {sum(done.values())} leads: "
+                                + json.dumps({b: n for b, n in done.items() if n}))
     return {"approved": sum(approved.values()), "by_batch": {b: n for b, n in approved.items() if n}}
 
 

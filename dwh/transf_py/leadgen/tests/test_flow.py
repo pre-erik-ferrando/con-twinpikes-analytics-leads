@@ -1072,6 +1072,8 @@ def test_save_validation_approves_the_pending_leads_of_every_batch(store, monkey
     store.insert("capture_batch", [{"capture_batch_id": b, "run_id": "r", "country": "AT", "profile": "POOL_SPECIALIST",
                                     "source": "SEARCH", "snapshot_id": "s", "requested_by": "x"} for b in ("cb_1", "cb_2")])
     assert cli.save_validation(by="ops") == {"approved": 2, "by_batch": {"cb_1": 2}} and seen == ["cb_1", "cb_2"]
+    run = latest(store.select("pipeline_run", {"run_type": "VALIDATION"}), ("run_id",))        # its trace
+    assert [(r["state"], r["message"]) for r in run.values()] == [("CLOSED", 'approved 2 leads: {"cb_1": 2}')]
 
 
 def test_cancelling_a_complete_run_cancels_its_steps(store):

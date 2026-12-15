@@ -111,7 +111,7 @@ SF_REASONS = ("BUSINESS_CLOSED", "NO_POOL_EQUIPMENT", "ALREADY_CUSTOMER")
 
 # --- Runs (review, DT.9) -----------------------------------------------------------------------
 RUN_TYPES = ("CAPTURE", "ENRICH", "REPROCESS_RULES", "SCORE_ONLY", "CUSTOMER_REMATCH", "IMPORT_LIST", "EXPORT",
-             "COMPLETE")
+             "COMPLETE", "VALIDATION")                 # VALIDATION: Intelek's Save Validation, recorded (15-12-2026)
 # What Intelek can request in biz_run_request (Annex A). COMPLETE is the whole run of DT.9.4 (steps/complete.py).
 ENRICH_MARKS = ("No", "Yes")                  # biz_lead_validation.enrich: Sales Ops marks Yes to enrich
 REQUEST_RUN_TYPES = ("COMPLETE", "REPROCESS_RULES", "SCORE_ONLY", "ENRICH")   # ENRICH: the client's (15-12-2026)
