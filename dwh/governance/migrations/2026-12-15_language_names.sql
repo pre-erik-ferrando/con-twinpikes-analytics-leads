@@ -23,5 +23,12 @@ ALTER TABLE fld_bizlgn.biz_cfg_search_area UPDATE des_default_language = arraySt
     WHERE des_default_language IS NOT NULL SETTINGS mutations_sync = 2;
 
 -- 3. step 1 again: only names (and NULL) left
-
+SELECT * FROM (
+    SELECT 'biz_cfg_search_term' AS t, toString(pk_language) AS v, count() AS n FROM fld_bizlgn.biz_cfg_search_term GROUP BY v
+    UNION ALL SELECT 'biz_cfg_category_rule', toString(pk_language), count() FROM fld_bizlgn.biz_cfg_category_rule GROUP BY pk_language
+    UNION ALL SELECT 'biz_cfg_pool_signal', toString(pk_language), count() FROM fld_bizlgn.biz_cfg_pool_signal GROUP BY pk_language
+    UNION ALL SELECT 'biz_cfg_name_stopword', toString(pk_language), count() FROM fld_bizlgn.biz_cfg_name_stopword GROUP BY pk_language
+    UNION ALL SELECT 'biz_cfg_search_area', toString(des_default_language), count() FROM fld_bizlgn.biz_cfg_search_area GROUP BY des_default_language
+)
+ORDER BY t, v;
 -- 4. python leadgen.py dbt
