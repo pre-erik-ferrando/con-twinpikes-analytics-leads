@@ -23,7 +23,7 @@ from ..normalize import (name_keys, normalize_category, normalize_phone, normali
 from ..state import (resume_context, RunContext, business_views, customer_index, extract_age_days, links, aliases,
                      sync_human_decisions, current_validations)
 from ..store import ENGINE_VIEWS
-from .common import area_index, facts_from_google, run_filter, run_match
+from .common import area_index, facts_from_google, lead_cards, run_filter, run_match
 
 
 @dataclass
@@ -333,11 +333,12 @@ def mark_rows(ctx: RunContext, business_ids: list[int]) -> None:
     leads an ENRICH request processes (the client's, 15-12-2026). A lead with a decision already (EXCLUDED or
     ACCEPTED) keeps it: no row."""
     current = current_validations(ctx.store, ctx.country, ctx.profile)
+    ids = [b for b in business_ids if current.get(b, {}).get("decision", "PENDING") == "PENDING"]
+    cards = lead_cards(ctx.store, ctx.country, ctx.profile, ids)
     ctx.store.insert("biz_lead_validation", [{
-        "business_id": b, "profile": ctx.profile, "country": ctx.country, "run_id": ctx.run_id,
+        "business_id": b, **cards[b], "profile": ctx.profile, "country": ctx.country, "run_id": ctx.run_id,
         "capture_batch_id": ctx.capture_batch_id, "decision": "PENDING", "enrich": 0,
-        "reviewed_by": ctx.requested_by} for b in business_ids
-        if current.get(b, {}).get("decision", "PENDING") == "PENDING"])
+        "reviewed_by": ctx.requested_by} for b in ids])
 
 
 def check_capture_cost(ctx: RunContext, cfg, req: CaptureRequest, n_queries: int, max_places: int) -> float:

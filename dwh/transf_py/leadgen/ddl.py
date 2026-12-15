@@ -191,7 +191,10 @@ CONFIG_TABLES: dict[str, Table] = {t.name: t for t in [
 _PART = "(ifNull(country, ''), toYYYYMM(inserted_at))"
 WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
     Table(DB["biz"], "biz_lead_validation", [
-        ROW, C("business_id", "UInt64"), C("profile", LC, D.PROFILES), C("country", LC, D.COUNTRIES), C("run_id", "String"),
+        ROW, C("business_id", "UInt64"),
+        # what Sales Ops needs to recognise the lead, copied by the engine when it writes the row (read-only)
+        C("name"), C("phone"), C("website"), C("region"), C("subregion"),
+        C("profile", LC, D.PROFILES), C("country", LC, D.COUNTRIES), C("run_id", "String"),
         C("capture_batch_id"), E("decision", D.VALIDATION_DECISIONS),
         C("exclusion_reason", NS, D.VALIDATION_REASONS), C("subsidiary_code"), C("customer_code"),
         C("duplicate_of", "Nullable(UInt64)"), C("comment"), C("approval_scope", NLC, D.APPROVAL_SCOPES),

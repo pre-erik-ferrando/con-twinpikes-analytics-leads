@@ -80,6 +80,7 @@ def test_full_flow(store, tmp_path):
     vals = current_validations(store, "AT", "POOL_SPECIALIST")
     assert vals[huber["business_id"]]["decision"] == "ACCEPTED"
     assert vals[huber["business_id"]]["approval_scope"] == "REST_OF_BATCH"
+    assert (vals[huber["business_id"]]["name"], vals[mayr["business_id"]]["name"]) == ("Poolbau Huber", "Mayr Bau")
 
     xctx, xs = run_export(store, batch, "sales.ops", tmp_path / "exports")
     assert xs["exported"] == 1 and Path(xs["file"]).exists()
@@ -986,6 +987,9 @@ def test_an_enrich_request_enriches_only_the_leads_marked_in_intelek(store):
     rows = store.select("biz_lead_validation", {"capture_batch_id": ctx.capture_batch_id})
     assert len(rows) == cap["pending_enrichment"] >= 2
     assert {(r["decision"], r["enrich"]) for r in rows} == {("PENDING", 0)}
+    # what Sales Ops needs to recognise the lead, as lgn_v_lead shows it (the client's, 15-12-2026)
+    assert ("Poolbau Huber", "+43662123456", "https://poolbau-huber.at", "Salzburg", "Salzburg(Stadt)") in \
+        {(r["name"], r["phone"], r["website"], r["region"], r["subregion"]) for r in rows}
     marked = rows[0]
     store.update("biz_lead_validation", marked["row"], {"enrich": 1})               # Intelek edits in place
     store.insert("biz_run_request", [{"run_type": "ENRICH", "request_id": "00000000-0000-0000-0000-000000000003",

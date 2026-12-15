@@ -10,7 +10,7 @@ from ..geo import AdminArea, AreaIndex, polygons_from_geojson
 from ..matching import CustomerIndex, LeadFacts, MatchConfig, MatchResult, match, resolve_priority
 from ..normalize import email_domain, name_keys, normalize_postal_code, normalize_text
 from ..identity import resolve_alias
-from ..state import BusinessView, RunContext, aliases, customer_index, latest
+from ..state import BusinessView, RunContext, aliases, business_views, customer_index, latest
 
 
 # --------------------------------------------------------------------------- geography
@@ -152,6 +152,26 @@ def current_web(store, country: str, profile: str | None, business_ids: set[int]
             for r in store.select("web_validation_out", {"country": country}) if r.get("profile") == profile]
     rows = [r for r in rows if business_ids is None or r["business_id"] in business_ids]
     return {k[0]: v for k, v in latest(rows, ("business_id",)).items()}
+
+
+def lead_cards(store, country: str, profile: str | None, business_ids) -> dict[int, dict]:
+    """business_id -> name, phone, website, region and subregion as lgn_v_lead shows them (master listing;
+    the website's phone before Google's), copied into each biz_lead_validation row so Sales Ops sees whom
+    it decides on (the client's, 15-12-2026)."""
+    ids = set(business_ids)
+    if not ids:
+        return {}
+    views = business_views(store, country, ids)
+    web = current_web(store, country, profile, ids)
+    areas = {a["admin_code"]: a for a in RunContext(store, "", "", country, profile or "", "").config()
+             .search_areas().values() if a.get("level") == "SUBREGION"}
+    out = {}
+    for b in ids:
+        m = views[b].master if b in views else {}
+        area = areas.get(m.get("subregion_code")) or {}
+        out[b] = {"name": m.get("name"), "phone": web.get(b, {}).get("phone_e164") or m.get("phone_e164"),
+                  "website": m.get("website"), "region": area.get("region_name"), "subregion": area.get("area_name")}
+    return out
 
 
 def capture_batch_leads(store, capture_batch_id: str) -> set[int]:

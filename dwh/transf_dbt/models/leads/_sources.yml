@@ -693,6 +693,11 @@ sources:
         columns:
           - name: pk_row
           - name: pk_business_id
+          - name: des_name
+          - name: des_phone
+          - name: des_website
+          - name: des_region
+          - name: des_subregion
           - name: pk_profile
           - name: des_country
           - name: des_run_id

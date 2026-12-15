@@ -22,8 +22,8 @@ from ..state import (RunContext, aliases, business_views, current_validations, c
                      resume_context, sync_human_decisions)
 from ..store import ENGINE_VIEWS
 from .capture import RunFailed
-from .common import (current_web, deciding_matches, facts_from_google, facts_with_web, is_customer, match_row,
-                     run_filter)
+from .common import (current_web, deciding_matches, facts_from_google, facts_with_web, is_customer, lead_cards,
+                     match_row, run_filter)
 
 
 def _start(store, run_type, country, profile, by, request) -> tuple[RunContext, object]:
@@ -152,8 +152,9 @@ def approve_rest(store, capture_batch_id: str, by: str, visible: list[int] | Non
     batch = store.select("capture_batch", {"capture_batch_id": capture_batch_id})[0]
     pending = to_review(store, capture_batch_id)
     ids = [b for b in pending if visible is None or b in set(visible)]
+    cards = lead_cards(store, batch["country"], batch["profile"], ids)
     store.insert("biz_lead_validation", [{
-        "business_id": b, "profile": batch["profile"], "country": batch["country"], "run_id": batch["run_id"],
+        "business_id": b, **cards[b], "profile": batch["profile"], "country": batch["country"], "run_id": batch["run_id"],
         "capture_batch_id": capture_batch_id, "decision": "ACCEPTED",
         "approval_scope": "REST_OF_BATCH" if visible is None else "LEAD", "active_filter": active_filter,
         "reviewed_by": by} for b in ids])
@@ -172,7 +173,8 @@ def reject(store, capture_batch_id: str, business_id: int, reason: str, by: str,
     if r.get("requires_duplicate_of") and not duplicate_of:
         raise ValueError(f"{reason} needs the business that stays (duplicate_of)")
     store.insert("biz_lead_validation", [{
-        "business_id": business_id, "profile": batch["profile"], "country": batch["country"], "run_id": batch["run_id"],
+        "business_id": business_id, **lead_cards(store, batch["country"], batch["profile"], [business_id])[business_id],
+        "profile": batch["profile"], "country": batch["country"], "run_id": batch["run_id"],
         "capture_batch_id": capture_batch_id, "decision": "EXCLUDED", "exclusion_reason": reason,
         "customer_code": customer_code, "subsidiary_code": subsidiary_code, "duplicate_of": duplicate_of,
         "comment": comment, "approval_scope": "LEAD", "reviewed_by": by}])
@@ -221,7 +223,8 @@ def reopen(store, capture_batch_id: str, business_id: int, by: str) -> None:
             "profile": batch["profile"], "match_pass": "MANUAL", "origin": "HUMAN", "outcome": "RETRACTED",
             "signal": "HUMAN", "reason_text": f"Sales Ops reopened the lead ({by}): not a customer correction any more"}])
     store.insert("biz_lead_validation", [{
-        "business_id": business_id, "profile": batch["profile"], "country": batch["country"], "run_id": batch["run_id"],
+        "business_id": business_id, **lead_cards(store, batch["country"], batch["profile"], [business_id])[business_id],
+        "profile": batch["profile"], "country": batch["country"], "run_id": batch["run_id"],
         "capture_batch_id": capture_batch_id, "decision": "PENDING", "approval_scope": "LEAD", "reviewed_by": by}])
 
 
