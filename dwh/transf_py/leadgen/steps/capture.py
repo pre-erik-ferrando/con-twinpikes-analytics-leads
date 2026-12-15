@@ -335,9 +335,11 @@ def mark_rows(ctx: RunContext, business_ids: list[int]) -> None:
     current = current_validations(ctx.store, ctx.country, ctx.profile)
     ids = [b for b in business_ids if b not in current]
     cards = lead_cards(ctx.store, ctx.country, ctx.profile, ids)
+    batch = ctx.store.select("capture_batch", {"capture_batch_id": ctx.capture_batch_id})
+    captured_at = batch[0]["inserted_at"] if batch else None
     ctx.store.insert("biz_lead_validation", [{
         "business_id": b, **cards[b], "profile": ctx.profile, "country": ctx.country, "run_id": ctx.run_id,
-        "capture_batch_id": ctx.capture_batch_id, "decision": "PENDING", "enrich": 0,
+        "capture_batch_id": ctx.capture_batch_id, "captured_at": captured_at, "decision": "PENDING", "enrich": 0,
         "reviewed_by": ctx.requested_by} for b in ids])
 
 

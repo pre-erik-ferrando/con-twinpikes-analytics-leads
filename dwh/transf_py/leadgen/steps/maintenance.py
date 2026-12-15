@@ -155,7 +155,7 @@ def approve_rest(store, capture_batch_id: str, by: str, visible: list[int] | Non
     cards = lead_cards(store, batch["country"], batch["profile"], ids)
     store.insert("biz_lead_validation", [{
         "business_id": b, **cards[b], "profile": batch["profile"], "country": batch["country"], "run_id": batch["run_id"],
-        "capture_batch_id": capture_batch_id, "decision": "ACCEPTED",
+        "capture_batch_id": capture_batch_id, "captured_at": batch["inserted_at"], "decision": "ACCEPTED",
         "approval_scope": "REST_OF_BATCH" if visible is None else "LEAD", "active_filter": active_filter,
         "reviewed_by": by} for b in ids])
     return len(ids)
@@ -175,7 +175,7 @@ def reject(store, capture_batch_id: str, business_id: int, reason: str, by: str,
     store.insert("biz_lead_validation", [{
         "business_id": business_id, **lead_cards(store, batch["country"], batch["profile"], [business_id])[business_id],
         "profile": batch["profile"], "country": batch["country"], "run_id": batch["run_id"],
-        "capture_batch_id": capture_batch_id, "decision": "EXCLUDED", "exclusion_reason": reason,
+        "capture_batch_id": capture_batch_id, "captured_at": batch["inserted_at"], "decision": "EXCLUDED", "exclusion_reason": reason,
         "customer_code": customer_code, "subsidiary_code": subsidiary_code, "duplicate_of": duplicate_of,
         "comment": comment, "approval_scope": "LEAD", "reviewed_by": by}])
 
@@ -225,7 +225,7 @@ def reopen(store, capture_batch_id: str, business_id: int, by: str) -> None:
     store.insert("biz_lead_validation", [{
         "business_id": business_id, **lead_cards(store, batch["country"], batch["profile"], [business_id])[business_id],
         "profile": batch["profile"], "country": batch["country"], "run_id": batch["run_id"],
-        "capture_batch_id": capture_batch_id, "decision": "PENDING", "approval_scope": "LEAD", "reviewed_by": by}])
+        "capture_batch_id": capture_batch_id, "captured_at": batch["inserted_at"], "decision": "PENDING", "approval_scope": "LEAD", "reviewed_by": by}])
 
 
 # --------------------------------------------------------------------------- Salesforce status (DT.8.4)

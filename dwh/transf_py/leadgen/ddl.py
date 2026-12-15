@@ -70,6 +70,8 @@ class Table:
             return f"pk_{name}"
         if c.money:
             return f"imp_{name}"
+        if "Date" in c.type:
+            return f"dt_{name}"
         if ("String" in c.type or "Enum" in c.type) and "Array" not in c.type or c.type.startswith("Array(String"):
             return f"des_{name}"
         return f"val_{name}"
@@ -195,7 +197,8 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         # what Sales Ops needs to recognise the lead, copied by the engine when it writes the row (read-only)
         C("name"), C("phone"), C("website"), C("region"), C("subregion"),
         C("profile", LC, D.PROFILES), C("country", LC, D.COUNTRIES), C("run_id", "String"),
-        C("capture_batch_id"), E("decision", D.VALIDATION_DECISIONS),
+        C("capture_batch_id"), C("captured_at", "Nullable(DateTime64(3))"),        # when the batch was captured
+        E("decision", D.VALIDATION_DECISIONS),
         C("exclusion_reason", NS, D.VALIDATION_REASONS), C("subsidiary_code"), C("customer_code"),
         C("duplicate_of", "Nullable(UInt64)"), C("comment"), C("approval_scope", NLC, D.APPROVAL_SCOPES),
         C("active_filter"), C("enrich", "UInt8", default="0"), C("reviewed_by", "String"),

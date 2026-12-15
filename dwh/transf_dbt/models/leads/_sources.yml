@@ -702,6 +702,7 @@ sources:
           - name: des_country
           - name: des_run_id
           - name: des_capture_batch_id
+          - name: dt_captured_at
           - name: des_decision
           - name: des_exclusion_reason
           - name: des_subsidiary_code

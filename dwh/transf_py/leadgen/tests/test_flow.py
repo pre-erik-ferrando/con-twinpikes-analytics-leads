@@ -81,6 +81,8 @@ def test_full_flow(store, tmp_path):
     assert vals[huber["business_id"]]["decision"] == "ACCEPTED"
     assert vals[huber["business_id"]]["approval_scope"] == "REST_OF_BATCH"
     assert (vals[huber["business_id"]]["name"], vals[mayr["business_id"]]["name"]) == ("Poolbau Huber", "Mayr Bau")
+    assert vals[huber["business_id"]]["captured_at"] == \
+        store.select("capture_batch", {"capture_batch_id": batch})[0]["inserted_at"]
 
     xctx, xs = run_export(store, batch, "sales.ops", tmp_path / "exports")
     assert xs["exported"] == 1 and Path(xs["file"]).exists()
@@ -988,6 +990,8 @@ def test_an_enrich_request_enriches_only_the_leads_marked_in_intelek(store):
     rows = store.select("biz_lead_validation", {"capture_batch_id": ctx.capture_batch_id})
     assert len(rows) == cap["pending_enrichment"] >= 2
     assert {(r["decision"], r["enrich"]) for r in rows} == {("PENDING", 0)}
+    captured = store.select("capture_batch", {"capture_batch_id": ctx.capture_batch_id})[0]["inserted_at"]
+    assert {r["captured_at"] for r in rows} == {captured}                          # the batch's date
     # what Sales Ops needs to recognise the lead, as lgn_v_lead shows it (the client's, 15-12-2026)
     assert ("Poolbau Huber", "+43662123456", "https://poolbau-huber.at", "Salzburg", "Salzburg(Stadt)") in \
         {(r["name"], r["phone"], r["website"], r["region"], r["subregion"]) for r in rows}
