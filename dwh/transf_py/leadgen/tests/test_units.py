@@ -148,6 +148,15 @@ class TestConfig:
         assert any("not active" in b for b in precheck(cfg_hvac, ["AT-501"], ["x"]).blocking)
         assert any("not active in biz_cfg_search_area" in b for b in precheck(cfg, ["AT-999"], ["x"]).blocking)
 
+    def test_precheck_blocks_a_search_term_without_country(self, store):
+        """The client's (15-12-2026): every search term names its country; none is for every country."""
+        from leadgen.state import RunContext
+        cfg = RunContext(store, "t", "CAPTURE", "AT", "POOL_SPECIALIST", "t").config()
+        cfg.tables["biz_cfg_search_term"] = [*cfg.tables["biz_cfg_search_term"],
+                                             {"country": None, "term": "Poolzubehör", "priority": 9}]
+        assert any("without a country" in b and "Poolzubehör" in b
+                   for b in precheck(cfg, ["AT-501"], ["Poolbau"]).blocking)
+
     def test_precheck_blocks_without_the_money_parameters(self, store):
         """No fallback in the code: a missing price, cap or model stops the run before it spends."""
         from leadgen.llm import make_provider
@@ -449,7 +458,7 @@ def test_inputs_excel_with_title_rows_as_in_v3(tmp_path):
         "Admin divisions": [["Country code", "Country", "Region", "Subregion code", "Subregion",
                              "Default language", "Zone"], ["AT", "Austria", "Steiermark", "601", "Graz(Stadt)", "de", "Attack"]],
         "Profiles & keywords": [["Profile", "Language", "Countries", "Keyword", "Pre-selected in Capture"],
-                                ["Pool specialist", "de", "AT", "Poolbau", "Pre-selected"],
+                                ["Pool specialist", "de", "AT, DE", "Poolbau", "Pre-selected"],
                                 ["Pool specialist", "de", "AT", "Poolzubehör", "Optional"]],
         "Google categories": [["Category", "Rule"], ["Poolbedarf", "INCLUDE"]],
         "Name exclusions": [["Pattern", "Class", "Reason"], ["OBI", "HARD", "Key Account chain"]],
@@ -470,7 +479,8 @@ def test_inputs_excel_with_title_rows_as_in_v3(tmp_path):
     out = excel_to_rows(tmp_path / "inputs.xlsx")
     assert [a["area_id"] for a in out["biz_cfg_search_area"]] == ["AT-S-STEIERMARK", "AT-601"]
     assert out["biz_cfg_strategic_zone"][0]["quadrant"] == "ATTACK"
-    assert [(t["term"], t["preselected"]) for t in out["biz_cfg_search_term"]] == [("Poolbau", "1"), ("Poolzubehör", "0")]
+    assert [(t["country"], t["term"], t["preselected"]) for t in out["biz_cfg_search_term"]] == [
+        ("AT", "Poolbau", "1"), ("DE", "Poolbau", "1"), ("AT", "Poolzubehör", "0")]
     assert out["biz_cfg_title_rule"][0]["reason_code"] == "KA_CHAIN"
     assert [(b["owner"], b["brand_group"]) for b in out["biz_cfg_brand"]] == [("COMPETITOR", "1"), ("FLUIDRA", None)]
     assert out["biz_cfg_sales_owner"] == []

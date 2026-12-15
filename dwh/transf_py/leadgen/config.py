@@ -208,6 +208,9 @@ def precheck(cfg: Config, area_ids: list[str] | None = None, terms: list[str] | 
             res.blocking.append(f"profile {cfg.profile} is not active in biz_cfg_profile")
         if not cfg.search_terms():
             res.blocking.append(f"profile {cfg.profile} has no active search terms in {cfg.country}")
+        no_country = sorted({t["term"] for t in cfg.search_terms() if not t.get("country")})
+        if no_country:          # the client's (15-12-2026): every search term names its country, none is for all
+            res.blocking.append(f"search terms without a country in biz_cfg_search_term: {', '.join(no_country)}")
         if not cfg.rows("biz_cfg_category_rule"):
             res.blocking.append(f"profile {cfg.profile} has no active Google category rules")
         if not cfg.title_rules():

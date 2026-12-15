@@ -176,6 +176,7 @@ def _key(s) -> str:
 
 H = {
     "country": ["country", "country code", "pais", "land"],
+    "countries": ["countries", "paises", "lander"],
     "region": ["region", "state", "bundesland", "kanton", "province", "provincie"],
     "region_code": ["region code", "state code"],
     "subregion": ["subregion", "district", "bezirk", "kreis", "arrondissement", "corop", "subregion name"],
@@ -284,15 +285,25 @@ def excel_to_rows(path: Path) -> dict[str, list[dict]]:
     out["biz_cfg_strategic_zone"] = zones
 
     tab, header, rows = sheet("Profiles & keywords", "Profiles and keywords", "Keywords")
-    c = _cols(header, ["country", "language", "profile", "keyword", "preselected"], ["language", "keyword"], tab)
+    c = _cols(header, ["country", "countries", "language", "profile", "keyword", "preselected"], ["language", "keyword"],
+              tab)
+
+    def countries(r) -> list[str]:
+        """The keyword's countries ("AT, DE, CH"): one row each; a keyword is never for every country (the
+        client's, 15-12-2026)."""
+        raw = r.get(c["countries"]) if c.get("countries") else r.get(c["country"]) if c.get("country") else None
+        got = [_iso(x.strip()) for x in re.split(r"[,;/]", str(raw or "")) if x.strip()]
+        if not got or None in got:
+            raise ValueError(f"tab {tab!r}: keyword {r.get(c['keyword'])!r} needs its countries, got {raw!r}")
+        return got
     out["biz_cfg_search_term"] = [{
-        "country": _iso(r.get(c["country"])) if c.get("country") else None,
+        "country": cc,
         "language": str(r[c["language"]]).strip().lower(),
         "profile": _slug(str(r.get(c["profile"]) or "POOL_SPECIALIST")).replace("POOL_AND_SPA", "POOL_SPA")
         if c.get("profile") else "POOL_SPECIALIST",
         "term": str(r[c["keyword"]]).strip(),
         "preselected": "1" if _key(r.get(c.get("preselected", ""), "")) in ("1", "yes", "y", "x", "true", "pre selected")
-        else "0", "priority": str(i + 1)} for i, r in enumerate(rows) if r.get(c["keyword"])]
+        else "0", "priority": str(i + 1)} for i, r in enumerate(rows) if r.get(c["keyword"]) for cc in countries(r)]
 
     tab, header, rows = sheet("Google categories")
     c = _cols(header, ["country", "language", "profile", "category", "classification"], ["category", "classification"], tab)
