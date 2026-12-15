@@ -961,6 +961,20 @@ def test_a_complete_request_is_launched_once(store):
     assert new_requests(store) == []
 
 
+
+def test_a_score_only_request_closes_through_the_states_of_dt_9_2(store):
+    import importlib.util
+    from leadgen.runs import new_requests
+    spec = importlib.util.spec_from_file_location("leadgen_cli", Path(__file__).resolve().parents[4] / "leadgen.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    store.insert("biz_run_request", [{"run_type": "SCORE_ONLY", "request_id": "00000000-0000-0000-0000-000000000002",
+                                      "country": "AT", "profile": "POOL_SPECIALIST", "llm_mode": "AUTO",
+                                      "requested_by": "ops"}])
+    out = cli._launch(store, new_requests(store)[0])
+    states = [r["state"] for r in store.select("pipeline_run", {"run_id": out["run_id"]})]
+    assert states == ["REQUESTED", "SNAPSHOT_FROZEN", "RUNNING", "CLOSED"] and new_requests(store) == []
+
 def test_cancelling_a_complete_run_cancels_its_steps(store):
     from leadgen.steps import complete
     _threshold(store, 0.1)

@@ -291,7 +291,10 @@ def _launch(st, req: dict) -> dict:
         if kind == "SCORE_ONLY":
             ctx = RunContext(st, runs.new_id("run"), "SCORE_ONLY", req["country"], req["profile"], by)
             ctx.set_state("REQUESTED", request={"request_id": rid})
-            ctx.set_state("CLOSED", "the score is computed live with the current configuration (lgn_f2_score): "
+            ctx.freeze_snapshot()                   # the states of DT.9.2: REQUESTED -> SNAPSHOT_FROZEN -> ...
+            ctx.set_state("SNAPSHOT_FROZEN")
+            ctx.set_state("RUNNING")
+            ctx.set_state("CLOSED","the score is computed live with the current configuration (lgn_f2_score): "
                                     "nothing to recompute")
             return {"run_id": ctx.run_id, "state": ctx.state}
         raise ValueError(f"unknown run type {kind}")
