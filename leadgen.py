@@ -208,7 +208,7 @@ DWH_SECRET_KEYS = {"host": "DBT_CH_HOST", "port": "DBT_CH_PORT", "user": "DBT_CH
 def _credentials(credentials_dwh=None, apify_token=None, openai_api_key=None, anthropic_api_key=None) -> None:
     """Intelek's credentials into the environment (what is already set wins), then `.env` for what is left."""
     import os
-    secret = credentials_dwh
+    secret = credentials_dwh if credentials_dwh is not None else _runner_value("credentials_dwh")  # `Credentials DWH`
     if isinstance(secret, str) and secret.strip():
         try:
             secret = json.loads(secret)
@@ -249,24 +249,36 @@ def poll(credentials_dwh=None, apify_token=None, openai_api_key=None, anthropic_
     return poll_once(st, batches)
 
 
-def _batch(capture_batch: str | None) -> str:
-    """The capture batch a task acts on. Intelek's runner passes only the keys of its json_params named like an
-    argument, and Intelek names a dashboard variable by its label (`Capture Batch`), so the batch is also read
-    from the runner's json_params by that name. Otherwise the error lists the names (never the values: the
-    credentials are among them) of every key the runner had and of the environment variables."""
-    if capture_batch:
-        return capture_batch
-    frame, runner = sys._getframe(1), None
-    while frame is not None and runner is None:
-        runner = frame.f_globals.get("json_params") if frame.f_globals.get("__name__") == "__main__" else None
+def _runner_params() -> dict | None:
+    """Intelek's runner (`__runner_call_leadgen.py`) calls a function with only the keys of its json_params named
+    like an argument, but Intelek names a task's variables and secrets by their label (`Capture Batch`,
+    `Credentials DWH`). The whole dict is a global of the runner's module, up the call stack."""
+    frame = sys._getframe(1)
+    while frame is not None:
+        if frame.f_globals.get("__name__") == "__main__" and isinstance(frame.f_globals.get("json_params"), dict):
+            return frame.f_globals["json_params"]
         frame = frame.f_back
-    if isinstance(runner, dict):
-        for key, value in runner.items():
-            if str(key).strip().lower().replace(" ", "_") == "capture_batch":
-                value = value[0] if isinstance(value, (list, tuple)) and len(value) == 1 else value
-                if isinstance(value, str) and value.strip():
-                    return value.strip()
-    keys = sorted(runner) if isinstance(runner, dict) else "no json_params found"
+    return None
+
+
+def _runner_value(name: str):
+    """The runner's value for an argument, found by its label: case, spaces and underscores aside."""
+    for key, value in (_runner_params() or {}).items():
+        if str(key).strip().lower().replace(" ", "_") == name:
+            return value
+    return None
+
+
+def _batch(capture_batch: str | None) -> str:
+    """The capture batch a task acts on: the argument, or Intelek's `Capture Batch` variable. Otherwise the error
+    lists the names (never the values: the credentials are among them) of the runner's keys and of the
+    environment variables."""
+    value = capture_batch or _runner_value("capture_batch")
+    value = value[0] if isinstance(value, (list, tuple)) and len(value) == 1 else value
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    runner = _runner_params()
+    keys = sorted(runner) if runner is not None else "no json_params found"
     raise ValueError(f"no capture_batch given. Runner json_params keys: {keys}. "
                      f"Environment variables: {sorted(os.environ)}")
 
