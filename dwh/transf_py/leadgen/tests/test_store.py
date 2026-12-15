@@ -98,4 +98,4 @@ def test_select_translates_names_and_binds_parameters():
     sql, params = c.queries[0]
     assert sql.startswith("SELECT pk_business_id AS business_id, des_decision AS decision FROM fld_bizlgn.")
     assert "pk_business_id IN %(p0)s" in sql and "des_country = %(p1)s" in sql and "des_comment IS NULL" in sql
-    assert params == {"p0": [1, 2], "p1": "AT"}
+    assert params == {"p0": ["1", "2"], "p1": "AT"}      # ids as text: Intelek's browser rounds big numbers

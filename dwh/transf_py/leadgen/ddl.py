@@ -41,6 +41,7 @@ class Col:
     money: bool = False               # style A: imp_
     default: str | None = None
     language: bool = False            # stored as the language's name (domain.LANGUAGE_NAMES), read as its code
+    big_id: bool = False              # a UInt64 id stored as text: Intelek's browser rounds numbers above 2^53
 
 
 @dataclass
@@ -93,8 +94,8 @@ def _cfg(name: str, cols: list[Col], key: tuple[str, ...], comment: str, country
                  comment=comment)
 
 
-def C(name, type_=NS, domain=None, money=False, default=None, language=False):
-    return Col(name, type_, domain, money, default, language)
+def C(name, type_=NS, domain=None, money=False, default=None, language=False, big_id=False):
+    return Col(name, type_, domain, money, default, language, big_id)
 
 
 # The primary key of the tables Intelek edits (pk_row): one number per row, max + 1 when it is created.
@@ -193,14 +194,14 @@ CONFIG_TABLES: dict[str, Table] = {t.name: t for t in [
 _PART = "(ifNull(country, ''), toYYYYMM(inserted_at))"
 WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
     Table(DB["biz"], "biz_lead_validation", [
-        ROW, C("business_id", "UInt64"),
+        ROW, C("business_id", "String", big_id=True),
         # what Sales Ops needs to recognise the lead, copied by the engine when it writes the row (read-only)
         C("name"), C("phone"), C("website"), C("region"), C("subregion"),
         C("profile", LC, D.PROFILES), C("country", LC, D.COUNTRIES), C("run_id", "String"),
         C("capture_batch_id"), C("captured_at", "Nullable(DateTime64(3))"),        # when the batch was captured
         E("decision", D.VALIDATION_DECISIONS),
         C("exclusion_reason", NS, D.VALIDATION_REASONS), C("subsidiary_code"), C("customer_code"),
-        C("duplicate_of", "Nullable(UInt64)"), C("comment"), C("approval_scope", NLC, D.APPROVAL_SCOPES),
+        C("duplicate_of", big_id=True), C("comment"), C("approval_scope", NLC, D.APPROVAL_SCOPES),
         C("active_filter"), C("enrich", "UInt8", default="0"), C("reviewed_by", "String"),
         C("inserted_at", TS, default="now64(3)")],
         key=("business_id", "profile"), order_by=("row",), style_a=True,

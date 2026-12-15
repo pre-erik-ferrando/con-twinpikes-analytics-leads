@@ -93,8 +93,23 @@ def _update_values(table: ddl.Table, row: int, values: dict) -> dict:
 
 
 def _to_physical(table: ddl.Table, name: str, value):
-    """A language column is stored as the language's name (German), the engine works with its code (de)."""
-    return D.language_name(value) if table.col(name).language else value
+    """A language column is stored as the language's name (German), the engine works with its code (de); a
+    big id as text, the engine works with the number."""
+    c = table.col(name)
+    if c.language:
+        return D.language_name(value)
+    if c.big_id:
+        return None if value is None else str(int(value))
+    return value
+
+
+def _from_physical(table: ddl.Table, name: str, value):
+    c = table.col(name)
+    if c.language:
+        return D.language_code(value)
+    if c.big_id:
+        return int(value) if value not in (None, "") else None
+    return value
 
 
 def _stringify(v):
@@ -237,9 +252,9 @@ class ClickHouseStore:
         prepared = _prepare(t, rows)
         names = list(prepared[0])
         landing = t.db == ddl.DB["landing"]
-        langs = {n for n in names if t.col(n).language}
+        coded = {n for n in names if t.col(n).language or t.col(n).big_id}
         data = [[(_stringify(r[n]) if landing and n != "loaded_at"
-                  else D.language_name(r[n]) if n in langs else r[n]) for n in names] for r in prepared]
+                  else _to_physical(t, n, r[n]) if n in coded else r[n]) for n in names] for r in prepared]
         self.client.insert(t.fqn, data, column_names=[t.physical(n) for n in names])
 
     def update(self, table: str, row: int, values: dict) -> None:
@@ -271,10 +286,11 @@ class ClickHouseStore:
         if conds:
             sql += " WHERE " + " AND ".join(conds)
         res = self.client.query(sql, parameters=params)
-        langs = {c for c in cols if t.col(c).language}            # few tables have one: the rest as read
-        if not langs:
+        coded = {c for c in cols if t.col(c).language or t.col(c).big_id}   # few tables have one: the rest as read
+        if not coded:
             return [dict(zip(cols, row)) for row in res.result_rows]
-        return [{c: (D.language_code(v) if c in langs else v) for c, v in zip(cols, row)} for row in res.result_rows]
+        return [{c: (_from_physical(t, c, v) if c in coded else v) for c, v in zip(cols, row)}
+                for row in res.result_rows]
 
     def lead_scores(self, country, profile, business_ids=None) -> dict[int, dict]:
         """business_id -> the live score (lgn_f2_score: total, rating, breakdown) and the bucket of each
