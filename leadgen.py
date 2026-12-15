@@ -337,6 +337,9 @@ def enrich(country: str | None = None, profile: str | None = None, llm_mode: str
             out.append({"country": c, **{k: v for k, v in r.items() if k != "log"}})
         except Exception as e:              # one country failing (its run is left FAILED) does not stop the others
             out.append({"country": c, "error": f"{type(e).__name__}: {e}"})
+    failed = [r for r in out if "error" in r]
+    if failed:                              # Intelek shows the task as failed, with the reason
+        raise RuntimeError("; ".join(f"{r['country']}: {r['error']}" for r in failed))
     return out or [{"message": "no lead marked Yes"}]
 
 
