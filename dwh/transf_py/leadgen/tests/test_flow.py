@@ -1021,6 +1021,24 @@ def test_an_enrich_request_enriches_only_the_leads_marked_in_intelek(store):
         {marked["business_id"]}
 
 
+def test_the_enrich_task_of_intelek_enriches_the_marked_leads_of_each_country(store, monkeypatch):
+    """Intelek's task calls leadgen.enrich(): one run of the marked leads (val_enrich = Yes) per country with marks."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("leadgen_cli", Path(__file__).resolve().parents[4] / "leadgen.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    calls = []
+    monkeypatch.setattr(cli, "store", lambda: store)
+    monkeypatch.setattr(cli, "_credentials", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "_start_enrich", lambda st, batch, by, mode, **k: calls.append((batch, k)) or {"state": "CLOSED"})
+    assert cli.enrich() == [{"message": "no lead marked Yes"}] and calls == []
+    ctx, _ = _capture(store, ITEMS)
+    row = store.select("biz_lead_validation", {"capture_batch_id": ctx.capture_batch_id})[0]
+    store.update("biz_lead_validation", row["row"], {"enrich": "Yes"})
+    assert cli.enrich() == [{"country": "AT", "state": "CLOSED"}]
+    assert calls == [(None, {"only_marked": True, "country": "AT", "profile": "POOL_SPECIALIST"})]
+
+
 def test_cancelling_a_complete_run_cancels_its_steps(store):
     from leadgen.steps import complete
     _threshold(store, 0.1)

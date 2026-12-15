@@ -310,6 +310,32 @@ def export(capture_batch: str | None = None, out: str = "exports", by: str | Non
     return summary
 
 
+def enrich(country: str | None = None, profile: str | None = None, llm_mode: str | None = None, by: str | None = None,
+           credentials_dwh=None, openai_api_key=None, anthropic_api_key=None) -> list[dict]:
+    """2. Enrichment of the leads Sales Ops marked val_enrich = Yes in biz_lead_validation, whatever their batch
+    (the client's, 15-12-2026): one run per country that has marks (or only `country`). Above the cost threshold
+    a run waits in NEEDS_APPROVAL; poll continues it once approved."""
+    from leadgen import domain as D
+    from leadgen.state import current_validations
+    _credentials(credentials_dwh, None, openai_api_key or _runner_value("openai_api_key"),
+                 anthropic_api_key or _runner_value("anthropic_api_key"))
+    st = store()
+    profile = profile or _runner_value("profile") or "POOL_SPECIALIST"
+    country = country or _runner_value("country")
+    out = []
+    for c in ([country] if country else D.COUNTRIES):
+        if not any(v.get("enrich") == "Yes" for v in current_validations(st, c, profile).values()):
+            out.append({"country": c, "message": "no lead marked Yes"}) if country else None
+            continue
+        try:
+            r = _start_enrich(st, None, _who(by), llm_mode or _runner_value("llm_mode") or "AUTO", only_marked=True,
+                              country=c, profile=profile)
+            out.append({"country": c, **{k: v for k, v in r.items() if k != "log"}})
+        except Exception as e:              # one country failing (its run is left FAILED) does not stop the others
+            out.append({"country": c, "error": f"{type(e).__name__}: {e}"})
+    return out or [{"message": "no lead marked Yes"}]
+
+
 def _complete(st, country, profile, areas, terms, by, max_places=None, subdivide=False, llm_mode="AUTO",
               request_id=None) -> dict:
     """A COMPLETE run (DT.9): one estimate and approval, then phase A and phase B (steps/complete.py)."""
