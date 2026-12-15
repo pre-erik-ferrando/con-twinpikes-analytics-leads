@@ -624,7 +624,7 @@ def test_validation_ids_are_stored_as_text_and_read_as_numbers(ch):
                                        "run_id": "r", "decision": "EXCLUDED", "exclusion_reason": "DUPLICATE",
                                        "duplicate_of": big - 1, "reviewed_by": "ops"}])
     q = ch.client.query
-    assert q("SELECT pk_business_id, des_duplicate_of FROM fld_bizlgn.biz_lead_validation "
+    assert q("SELECT pk_business_id, val_duplicate_of FROM fld_bizlgn.biz_lead_validation "
              "WHERE pk_business_id = %(b)s", parameters={"b": str(big)}).result_rows == [(str(big), str(big - 1))]
     row = ch.select("biz_lead_validation", {"business_id": big})
     assert [(r["business_id"], r["duplicate_of"]) for r in row] == [(big, big - 1)]

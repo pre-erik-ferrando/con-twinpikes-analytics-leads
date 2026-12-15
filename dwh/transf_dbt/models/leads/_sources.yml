@@ -707,7 +707,7 @@ sources:
           - name: des_exclusion_reason
           - name: des_subsidiary_code
           - name: des_customer_code
-          - name: des_duplicate_of
+          - name: val_duplicate_of
           - name: des_comment
           - name: des_approval_scope
           - name: des_active_filter

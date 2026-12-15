@@ -204,7 +204,7 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         C("capture_batch_id"), C("captured_at", TS, default="now64(3)"),        # when the batch was captured
         E("decision", D.VALIDATION_DECISIONS),
         C("exclusion_reason", NS, D.VALIDATION_REASONS), C("subsidiary_code"), C("customer_code"),
-        C("duplicate_of", big_id=True), C("comment"), C("approval_scope", NLC, D.APPROVAL_SCOPES),
+        Col("duplicate_of", NS, big_id=True, physical_name="val_duplicate_of"), C("comment"), C("approval_scope", NLC, D.APPROVAL_SCOPES),
         C("active_filter"), E("enrich", D.ENRICH_MARKS, default="'No'", physical_name="val_enrich"), C("reviewed_by", "String"),
         C("inserted_at", TS, default="now64(3)")],
         key=("business_id", "profile"), order_by=("row",), style_a=True,

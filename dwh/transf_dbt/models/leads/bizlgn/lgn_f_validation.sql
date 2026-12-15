@@ -26,7 +26,7 @@ FROM (
         toString(src.des_decision)                                          AS decision,
         src.des_exclusion_reason                                  AS exclusion_reason,
         src.des_customer_code                                     AS customer_code,
-        toUInt64OrNull(src.des_duplicate_of)                      AS duplicate_of,
+        toUInt64OrNull(src.val_duplicate_of)                      AS duplicate_of,
         src.des_comment                                           AS comment,
         src.des_approval_scope                                    AS approval_scope,
         src.des_capture_batch_id                                  AS capture_batch_id,
