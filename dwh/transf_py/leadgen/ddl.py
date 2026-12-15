@@ -42,6 +42,7 @@ class Col:
     default: str | None = None
     language: bool = False            # stored as the language's name (domain.LANGUAGE_NAMES), read as its code
     big_id: bool = False              # a UInt64 id stored as text: Intelek's browser rounds numbers above 2^53
+    physical_name: str | None = None  # a name kept when the type changed (Intelek's column keeps its name)
 
 
 @dataclass
@@ -67,6 +68,8 @@ class Table:
         if not self.style_a or name in ("inserted_at", "updated_by"):
             return name
         c = self.col(name)
+        if c.physical_name:
+            return c.physical_name
         if name in self.key or name == "row":
             return f"pk_{name}"
         if c.money:
@@ -102,10 +105,10 @@ def C(name, type_=NS, domain=None, money=False, default=None, language=False, bi
 ROW = Col("row", "UInt32")
 
 
-def E(name, domain: tuple, null: bool = False, default=None):
+def E(name, domain: tuple, null: bool = False, default=None, physical_name=None):
     """A closed-domain column typed Enum, as Annex A writes it (Enum8 with the domain's values, in order)."""
     enum = "Enum8(" + ", ".join(f"'{v}' = {i}" for i, v in enumerate(domain, 1)) + ")"
-    return Col(name, f"Nullable({enum})" if null else enum, domain, False, default)
+    return Col(name, f"Nullable({enum})" if null else enum, domain, False, default, physical_name=physical_name)
 
 
 PROFILE = C("profile", NLC, D.PROFILES)
@@ -202,7 +205,7 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         E("decision", D.VALIDATION_DECISIONS),
         C("exclusion_reason", NS, D.VALIDATION_REASONS), C("subsidiary_code"), C("customer_code"),
         C("duplicate_of", big_id=True), C("comment"), C("approval_scope", NLC, D.APPROVAL_SCOPES),
-        C("active_filter"), E("enrich", D.ENRICH_MARKS, default="'No'"), C("reviewed_by", "String"),
+        C("active_filter"), E("enrich", D.ENRICH_MARKS, default="'No'", physical_name="val_enrich"), C("reviewed_by", "String"),
         C("inserted_at", TS, default="now64(3)")],
         key=("business_id", "profile"), order_by=("row",), style_a=True,
         comment="Sales Ops decision per lead; current = argMax by (inserted_at, reviewed_by)"),
