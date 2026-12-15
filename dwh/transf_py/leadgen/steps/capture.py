@@ -330,10 +330,10 @@ def evaluate_capture(ctx: RunContext, cfg, business_ids: set[int], source: str, 
 
 def mark_rows(ctx: RunContext, business_ids: list[int]) -> None:
     """One PENDING row in biz_lead_validation per lead to enrich, with enrich = 0, so Sales Ops marks in Intelek the
-    leads an ENRICH request processes (the client's, 15-12-2026). A lead with a decision already (EXCLUDED or
-    ACCEPTED) keeps it: no row."""
+    leads an ENRICH request processes (the client's, 15-12-2026). A lead that has a row already (found again in a
+    later batch) keeps it: its decision and its mark stay, and it is not listed twice."""
     current = current_validations(ctx.store, ctx.country, ctx.profile)
-    ids = [b for b in business_ids if current.get(b, {}).get("decision", "PENDING") == "PENDING"]
+    ids = [b for b in business_ids if b not in current]
     cards = lead_cards(ctx.store, ctx.country, ctx.profile, ids)
     ctx.store.insert("biz_lead_validation", [{
         "business_id": b, **cards[b], "profile": ctx.profile, "country": ctx.country, "run_id": ctx.run_id,

@@ -979,10 +979,11 @@ def test_a_score_only_request_closes_through_the_states_of_dt_9_2(store):
 
 def test_an_enrich_request_enriches_only_the_leads_marked_in_intelek(store):
     """The client's (15-12-2026): the capture writes one PENDING row with enrich = 0 per lead to enrich; Sales Ops
-    marks enrich = 1 in Intelek (a filter that hides a lead does not mark it) and an ENRICH request processes only
-    the marked ones. A lead already decided keeps its decision: no row."""
+    marks enrich = 1 in Intelek (a filter that hides a lead does not mark it) and an ENRICH request, with no capture
+    batch, processes every marked lead of its country and profile, whatever its batch. A lead already decided keeps
+    its decision: no row."""
     from leadgen.runs import new_requests
-    from leadgen.steps.enrich import select_leads
+    from leadgen.steps.enrich import EnrichRequest, select_leads
     ctx, cap = _capture(store, ITEMS)
     rows = store.select("biz_lead_validation", {"capture_batch_id": ctx.capture_batch_id})
     assert len(rows) == cap["pending_enrichment"] >= 2
@@ -994,20 +995,27 @@ def test_an_enrich_request_enriches_only_the_leads_marked_in_intelek(store):
     store.update("biz_lead_validation", marked["row"], {"enrich": 1})               # Intelek edits in place
     store.insert("biz_run_request", [{"run_type": "ENRICH", "request_id": "00000000-0000-0000-0000-000000000003",
                                       "country": "AT", "profile": "POOL_SPECIALIST", "llm_mode": "DIRECT",
-                                      "capture_batch_id": ctx.capture_batch_id, "requested_by": "ops"}])
+                                      "requested_by": "ops"}])
     req = new_requests(store)[0]
-    from leadgen.steps.enrich import EnrichRequest
-    ectx = RunContext(store, "r", "ENRICH", "AT", "POOL_SPECIALIST", "ops", capture_batch_id=ctx.capture_batch_id)
-    assert select_leads(ectx, ectx.config(), EnrichRequest(ctx.capture_batch_id, "ops", only_marked=True)) == \
-        ([marked["business_id"]], [])
+    ectx = RunContext(store, "r", "ENRICH", "AT", "POOL_SPECIALIST", "ops")
+    marked_only = EnrichRequest(None, "ops", only_marked=True, country="AT", profile="POOL_SPECIALIST")
+    assert select_leads(ectx, ectx.config(), marked_only) == ([marked["business_id"]], [])
     assert len(select_leads(ectx, ectx.config(), EnrichRequest(ctx.capture_batch_id, "ops"))[0]) == len(rows)
-    assert req["capture_batch_id"] == ctx.capture_batch_id and new_requests(store) == [req]
+    assert new_requests(store) == [req]
     store.advance(seconds=1)
     reject(store, ctx.capture_batch_id, rows[1]["business_id"], "NOT_VALID", "ops")
     store.advance(seconds=1)
     ctx2, _ = _capture(store, ITEMS)                                              # found again in a new batch
     again = {r["business_id"] for r in store.select("biz_lead_validation", {"capture_batch_id": ctx2.capture_batch_id})}
     assert rows[1]["business_id"] not in again                                    # its rejection stands
+    assert select_leads(ectx, ectx.config(), marked_only)[0] == [marked["business_id"]]   # still marked, any batch
+    with pytest.raises(ValueError, match="capture batch"):
+        run_enrich(store, FakeProvider(), None, EnrichRequest(None, "ops"))         # no batch, not only the marked
+    rctx, rs = run_enrich(store, FakeProvider(), crawler(), marked_only)          # the run itself, no batch
+    assert (rctx.state, rctx.capture_batch_id) == ("CLOSED", None)
+    assert {r["business_id"] for r in store.select("web_validation_out", {"run_id": rctx.run_id})} == \
+        {marked["business_id"]}
+
 
 def test_cancelling_a_complete_run_cancels_its_steps(store):
     from leadgen.steps import complete

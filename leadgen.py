@@ -14,6 +14,7 @@ upload files, everything is launched from here and the results are read in the l
     python leadgen.py capture --retry RUN_ID                    # a FAILED capture again, paying only what failed
     python leadgen.py import-list FILE.csv --country AT         # an own list of businesses [PROPUESTA]
     python leadgen.py enrich --capture-batch cb_… [--mode AUTO|BATCH|DIRECT] [--max-leads N] [--reread]
+    python leadgen.py enrich --only-marked --country AT          # every lead marked enrich = 1 (Intelek's ENRICH)
     python leadgen.py approve-cost RUN_ID --amount 25          # then: python leadgen.py resume RUN_ID
     python leadgen.py approve-extract RUN_ID                    # a capture without a recent customer extract
     python leadgen.py resume RUN_ID                             # approvals given, or batches finished
@@ -141,17 +142,23 @@ def _capturer(cfg):
 
 
 def _start_enrich(st, capture_batch_id, by, mode="AUTO", max_leads=None, reread=False, request_id=None,
-                  only_marked=False):
+                  only_marked=False, country=None, profile=None):
+    """An enrichment of one capture batch or, without one (only_marked), of every lead marked enrich = 1 in
+    country and profile."""
     from leadgen.llm import make_provider
     from leadgen.steps.enrich import EnrichRequest, run_enrich
     from leadgen.vat import PublicVatChecker
-    b = st.select("capture_batch", {"capture_batch_id": capture_batch_id})
-    if not b:
-        raise ValueError(f"capture batch {capture_batch_id} not found")
-    cfg = _cfg(st, b[0]["country"], b[0]["profile"])
+    if capture_batch_id:
+        b = st.select("capture_batch", {"capture_batch_id": capture_batch_id})
+        if not b:
+            raise ValueError(f"capture batch {capture_batch_id} not found")
+        country, profile = b[0]["country"], b[0]["profile"]
+    elif not (only_marked and country):
+        raise ValueError("enrich needs --capture-batch, or --only-marked with --country")
+    cfg = _cfg(st, country, profile)
     ctx, summary = run_enrich(st, make_provider(cfg), _crawler(cfg),
                               EnrichRequest(capture_batch_id, by, mode, max_leads, reread, request_id,
-                                            only_marked=only_marked),
+                                            only_marked=only_marked, country=country, profile=profile),
                               PublicVatChecker.from_config(cfg), make_provider(cfg, check=True))
     return {**summary, "log": ctx.log}
 
@@ -327,11 +334,9 @@ def _launch(st, req: dict) -> dict:
             ctx, summary = run_reprocess(st, req["country"], req["profile"] or "POOL_SPECIALIST", by,
                                          request_id=rid)
             return {"run_id": ctx.run_id, **summary}
-        if kind == "ENRICH":            # the client's (15-12-2026): only the leads Sales Ops marked enrich = 1
-            if not req.get("capture_batch_id"):
-                raise ValueError("an ENRICH request needs its capture_batch_id")
-            return _start_enrich(st, req["capture_batch_id"], by, req["llm_mode"] or "AUTO", request_id=rid,
-                                 only_marked=True)
+        if kind == "ENRICH":            # the client's (15-12-2026): every lead Sales Ops marked enrich = 1, any batch
+            return _start_enrich(st, None, by, req["llm_mode"] or "AUTO", request_id=rid, only_marked=True,
+                                 country=req["country"], profile=req["profile"] or "POOL_SPECIALIST")
         if kind == "SCORE_ONLY":
             ctx = RunContext(st, runs.new_id("run"), "SCORE_ONLY", req["country"], req["profile"], by)
             ctx.set_state("REQUESTED", request={"request_id": rid})
@@ -482,7 +487,7 @@ def cmd(ns) -> int:
             time.sleep(float(cfg.param("run_request_poll_interval_s", 60)))
     if c == "enrich":
         show(_start_enrich(st, ns.capture_batch, user(ns), ns.mode, ns.max_leads, ns.reread,
-                           only_marked=ns.only_marked))
+                           only_marked=ns.only_marked, country=ns.country, profile=ns.profile))
         return 0
     if c == "approve-cost":
         st.insert("biz_run_approval", [{"run_id": ns.run_id, "approval_type": ns.type,
@@ -610,7 +615,8 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--approve-stale-extract", action="store_true",
                    help="run although the customer extract is older than customer_extract_max_age_days")
     s.add_argument("--approve-cost", type=float, metavar="USD", help="approve an Apify estimate above the threshold")
-    s = sub.add_parser("enrich"); s.add_argument("--capture-batch", required=True)
+    s = sub.add_parser("enrich"); s.add_argument("--capture-batch")
+    s.add_argument("--country"); s.add_argument("--profile", default="POOL_SPECIALIST")
     s.add_argument("--mode", default="AUTO", choices=["AUTO", "BATCH", "DIRECT"])
     s.add_argument("--max-leads", type=int); s.add_argument("--reread", action="store_true")
     s.add_argument("--only-marked", action="store_true", help="only the leads marked enrich = 1 in Intelek")

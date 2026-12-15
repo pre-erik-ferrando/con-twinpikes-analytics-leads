@@ -214,7 +214,7 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         key=(), order_by=("row",), style_a=True, comment="Businesses that must not be shown again"),
     Table(DB["biz"], "biz_run_request", [
         ROW, C("request_id", "UUID", default="generateUUIDv4()"), E("run_type", D.REQUEST_RUN_TYPES),
-        C("country", LC, D.COUNTRIES), PROFILE, C("capture_batch_id"), C("search_terms", "Array(String)", default="[]"),
+        C("country", LC, D.COUNTRIES), PROFILE, C("search_terms", "Array(String)", default="[]"),
         C("area_ids", "Array(String)", default="[]"), C("max_places_per_search", "UInt16", default="0"),
         C("subdivide", "UInt8", default="0"), E("llm_mode", D.LLM_MODES), C("requested_by", "String"),
         C("inserted_at", TS, default="now64(3)")],

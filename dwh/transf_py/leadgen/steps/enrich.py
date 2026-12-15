@@ -33,7 +33,7 @@ NO_CONTENT = {"NO_WEBSITE": "NO_WEBSITE", "SOCIAL_ONLY": "SOCIAL_ONLY", "BLOCKED
 
 @dataclass
 class EnrichRequest:
-    capture_batch_id: str
+    capture_batch_id: str | None                               # None: the marked leads of country and profile
     requested_by: str
     llm_mode: str = "AUTO"
     max_leads: int | None = None
@@ -42,6 +42,8 @@ class EnrichRequest:
     approve_cost_usd: float | None = None                      # COST approved with the request (a COMPLETE run's)
     parent_run_id: str | None = None                           # the COMPLETE run it belongs to (steps/complete.py)
     only_marked: bool = False                                  # only the leads marked enrich = 1 in Intelek (ENRICH)
+    country: str | None = None                                 # without a batch (an ENRICH request of Intelek)
+    profile: str | None = None
 
 
 def _fail(ctx, msg):
@@ -55,7 +57,9 @@ def select_leads(ctx: RunContext, cfg, req: EnrichRequest) -> tuple[list[int], l
     excluded nor suppressed and, with only_marked, marked enrich = 1 by Sales Ops (its current row in
     biz_lead_validation). Already enriched leads are reused (rescored) unless reread is asked."""
     store = ctx.store
-    leads = capture_batch_leads(store, req.capture_batch_id)
+    vals = current_validations(store, ctx.country, ctx.profile) if req.only_marked else {}
+    marked = {b for b, v in vals.items() if int(v.get("enrich") or 0) == 1}
+    leads = capture_batch_leads(store, req.capture_batch_id) if req.capture_batch_id else marked
     filt = latest_filter(store, ctx.country, ctx.profile, leads)
     included = {b for b, r in filt.items() if r["decision"] == "INCLUDE"}
     matches = deciding_matches(store, ctx.country, included)
@@ -65,8 +69,7 @@ def select_leads(ctx: RunContext, cfg, req: EnrichRequest) -> tuple[list[int], l
     ok = sorted(b for b in included if not is_customer(matches.get(b)) and b not in excl
                 and b in views and not is_suppressed(views[b], sup))
     if req.only_marked:
-        vals = current_validations(store, ctx.country, ctx.profile)
-        ok = [b for b in ok if int(vals.get(b, {}).get("enrich") or 0) == 1]
+        ok = [b for b in ok if b in marked]
     done = set(current_web(store, ctx.country, ctx.profile, set(ok))) if not req.reread else set()
     to_process = [b for b in ok if b not in done]
     if req.max_leads is not None:
@@ -106,18 +109,27 @@ def _approved_usd(store, run_id: str) -> float | None:
 # --------------------------------------------------------------------------- entry points
 def run_enrich(store, provider: llm.Provider, crawler: Crawler | None, req: EnrichRequest,
                vat_checker=None, check_provider: llm.Provider | None = None) -> tuple[RunContext, dict]:
-    batch = store.select("capture_batch", {"capture_batch_id": req.capture_batch_id})
-    if not batch:
-        raise ValueError(f"capture batch {req.capture_batch_id} not found")
-    b = batch[0]
-    ctx = RunContext(store, runs.new_id("run"), "ENRICH", b["country"], b["profile"], req.requested_by,
+    if req.capture_batch_id:
+        batch = store.select("capture_batch", {"capture_batch_id": req.capture_batch_id})
+        if not batch:
+            raise ValueError(f"capture batch {req.capture_batch_id} not found")
+        country, profile = batch[0]["country"], batch[0]["profile"]
+    elif req.only_marked and req.country and req.profile:
+        country, profile = req.country, req.profile     # the client's (15-12-2026): every lead marked enrich = 1
+    else:
+        raise ValueError("an enrichment needs its capture batch, or country and profile with only the marked leads")
+    ctx = RunContext(store, runs.new_id("run"), "ENRICH", country, profile, req.requested_by,
                      capture_batch_id=req.capture_batch_id, vat_checker=vat_checker,
                      check_provider=check_provider)
     ctx.set_state("REQUESTED", request=req.__dict__)
+    # a second run on the same leads would pay for them again: one at a time per batch, and a run without a batch
+    # (any batch of its country and profile) excludes every other of that country and profile
     other = [r for r in runs.in_progress(runs.current_states(store.select("pipeline_run", {"run_type": "ENRICH"})))
-             .values() if r["capture_batch_id"] == req.capture_batch_id and r["run_id"] != ctx.run_id]
-    if other:       # a second run would select the same leads and pay for them again
-        _fail(ctx, f"enrich run {other[0]['run_id']} on this capture batch is still {other[0]['state']}: "
+             .values() if r["run_id"] != ctx.run_id and (
+                 r["capture_batch_id"] == req.capture_batch_id if req.capture_batch_id and r["capture_batch_id"]
+                 else (r["country"], r["profile"]) == (country, profile))]
+    if other:
+        _fail(ctx, f"enrich run {other[0]['run_id']} on these leads is still {other[0]['state']}: "
                    f"resume it (`resume`) or cancel it (`cancel`)")
     sync_human_decisions(ctx)
     ctx.freeze_snapshot()

@@ -742,7 +742,6 @@ sources:
           - name: des_run_type
           - name: des_country
           - name: des_profile
-          - name: des_capture_batch_id
           - name: des_search_terms
           - name: des_area_ids
           - name: val_max_places_per_search
