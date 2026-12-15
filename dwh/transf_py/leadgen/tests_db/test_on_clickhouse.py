@@ -580,5 +580,13 @@ def test_run_lead_has_each_lead_once_under_the_run_that_owns_its_batch(ch):
     kids = [k["run_id"] for k in complete._children(ch, ctx.run_id).values()]
     assert q("SELECT count() FROM fld_bizlgn.lgn_v_run_lead WHERE pk_run_id IN %(k)s",
              parameters={"k": kids}).result_rows[0][0] == 0
+    cols = [c for (c,) in q("SELECT name FROM system.columns WHERE database = 'fld_bizlgn' "
+                            "AND table = 'lgn_v_run_lead' ORDER BY position").result_rows]
+    lead = [c for (c,) in q("SELECT name FROM system.columns WHERE database = 'fld_bizlgn' "
+                            "AND table = 'lgn_v_lead' ORDER BY position").result_rows]
+    run = ["pk_run_id", "des_run_type", "des_state", "des_country", "des_profile", "des_capture_batch_id",
+           "des_requested_by", "dt_requested_at", "dt_last_change", "des_message", "imp_estimated_usd",
+           "imp_actual_usd"]
+    assert cols == run + [c for c in lead if c not in ("des_country", "des_capture_batch_id")]   # plain names
     cancel_run(ch, waiting.run_id, "boss")
     _threshold(ch, 10)

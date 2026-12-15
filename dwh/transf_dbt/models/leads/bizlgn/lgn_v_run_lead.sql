@@ -30,11 +30,13 @@ owner AS (      -- one row per batch whose owner run is in `top`
     ) AS x
     WHERE x.run_id IN (SELECT t.pk_run_id FROM top AS t)
 )
-SELECT
-    r.pk_run_id, r.des_run_type, r.des_state, r.des_country, r.des_profile,
+SELECT                                     -- every name explicit: a column of both r and l would be `r.x`
+    r.pk_run_id AS pk_run_id, r.des_run_type AS des_run_type, r.des_state AS des_state,
+    r.des_country AS des_country, r.des_profile AS des_profile,
     if(o.capture_batch_id IS NULL, r.des_capture_batch_id, o.capture_batch_id) AS des_capture_batch_id,
-    r.des_requested_by, r.dt_requested_at, r.dt_last_change, r.des_message, r.imp_estimated_usd,
-    r.imp_actual_usd,
+    r.des_requested_by AS des_requested_by, r.dt_requested_at AS dt_requested_at,
+    r.dt_last_change AS dt_last_change, r.des_message AS des_message,
+    r.imp_estimated_usd AS imp_estimated_usd, r.imp_actual_usd AS imp_actual_usd,
     l.* EXCEPT (des_country, des_capture_batch_id)
 FROM top AS r
 LEFT JOIN owner AS o ON o.run_id = r.pk_run_id
@@ -44,8 +46,10 @@ SETTINGS join_use_nulls = 1, join_algorithm = 'hash'
 UNION ALL
 
 SELECT
-    NULL, NULL, NULL, l.des_country, l.pk_profile, l.des_capture_batch_id,
-    NULL, NULL, NULL, NULL, NULL, NULL,
+    NULL AS pk_run_id, NULL AS des_run_type, NULL AS des_state, l.des_country AS des_country,
+    l.pk_profile AS des_profile, l.des_capture_batch_id AS des_capture_batch_id, NULL AS des_requested_by,
+    NULL AS dt_requested_at, NULL AS dt_last_change, NULL AS des_message, NULL AS imp_estimated_usd,
+    NULL AS imp_actual_usd,
     l.* EXCEPT (des_country, des_capture_batch_id)
 FROM {{ ref('lgn_v_lead') }} AS l
 WHERE l.des_capture_batch_id NOT IN (SELECT o.capture_batch_id FROM owner AS o)
