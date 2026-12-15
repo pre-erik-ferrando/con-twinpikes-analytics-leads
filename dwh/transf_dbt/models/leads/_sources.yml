@@ -429,7 +429,6 @@ sources:
           - name: pk_area_id
           - name: des_parent_area_id
           - name: des_level
-          - name: des_subregion_type
           - name: des_admin_code
           - name: des_area_name
           - name: des_region_name

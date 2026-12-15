@@ -180,7 +180,6 @@ H = {
     "region_code": ["region code", "state code"],
     "subregion": ["subregion", "district", "bezirk", "kreis", "arrondissement", "corop", "subregion name"],
     "subregion_code": ["subregion code", "district code", "code", "admin code", "nuts", "refnis"],
-    "subregion_type": ["subregion type", "type"],
     "language": ["language", "default language", "idioma"],
     "zone": ["zone", "quadrant", "cuadrante"],
     "market_eur": ["market", "market eur", "market size", "market size eur"],
@@ -254,8 +253,8 @@ def excel_to_rows(path: Path) -> dict[str, list[dict]]:
 
     out: dict[str, list[dict]] = {}
     tab, header, rows = sheet("Admin divisions")
-    c = _cols(header, ["country", "region", "region_code", "subregion", "subregion_code", "subregion_type",
-                       "language", "zone", "market_eur", "share"],
+    c = _cols(header, ["country", "region", "region_code", "subregion", "subregion_code", "language", "zone",
+                       "market_eur", "share"],
               ["country", "region", "subregion", "subregion_code", "language"], tab)
     areas, zones, states = [], [], {}
     for r in rows:
@@ -271,8 +270,6 @@ def excel_to_rows(path: Path) -> dict[str, list[dict]]:
         sub_name = str(r[c["subregion"]]).strip()
         lang = str(r.get(c["language"]) or "").replace(" ", "").lower() or None
         areas.append({"country": cc, "area_id": f"{cc}-{code}", "parent_area_id": state_id, "level": "SUBREGION",
-                      "subregion_type": (str(r.get(c["subregion_type"])).upper()
-                                         if c.get("subregion_type") and r.get(c["subregion_type"]) else None),
                       "admin_code": code, "area_name": sub_name, "region_name": region, "default_language": lang,
                       "actor_fields": json.dumps({"countryCode": cc, "state": region, "county": sub_name},
                                                  ensure_ascii=False),

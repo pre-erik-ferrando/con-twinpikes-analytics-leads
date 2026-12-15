@@ -24,7 +24,7 @@ def _cfg_rows():
             {"country": "AT", "area_id": "AT-S-SALZBURG", "level": "STATE", "admin_code": "AT-S-SALZBURG",
              "area_name": "Salzburg", "actor_fields": json.dumps({"countryCode": "AT", "state": "Salzburg"})},
             {"country": "AT", "area_id": "AT-501", "parent_area_id": "AT-S-SALZBURG", "level": "SUBREGION",
-             "subregion_type": "BEZIRK", "admin_code": "501", "area_name": "Salzburg(Stadt)", "region_name": "Salzburg",
+             "admin_code": "501", "area_name": "Salzburg(Stadt)", "region_name": "Salzburg",
              "default_language": "de",
              "actor_fields": json.dumps({"countryCode": "AT", "state": "Salzburg", "county": "Salzburg(Stadt)"})},
         ],

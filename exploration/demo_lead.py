@@ -55,7 +55,7 @@ BY = "demo"
 
 DEMO_CONFIG = {
     "biz_cfg_search_area": [
-        {"country": "AT", "area_id": AREA, "level": "SUBREGION", "subregion_type": "BEZIRK", "admin_code": "601",
+        {"country": "AT", "area_id": AREA, "level": "SUBREGION", "admin_code": "601",
          "area_name": "Graz(Stadt)", "region_name": "Steiermark", "default_language": "de",
          "actor_fields": json.dumps({"countryCode": "AT", "city": "Graz"})},
     ],
