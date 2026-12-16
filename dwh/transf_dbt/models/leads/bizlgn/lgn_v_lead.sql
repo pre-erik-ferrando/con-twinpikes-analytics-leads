@@ -20,7 +20,8 @@ WITH leads AS (
         cbl.profile                                       AS profile,
         any(cbl.country)                                  AS country,
         min(cbl.captured_at)                              AS first_captured_at,
-        argMax(cbl.capture_batch_id, cbl.captured_at)     AS capture_batch_id
+        argMax(cbl.capture_batch_id, cbl.captured_at)     AS capture_batch_id,
+        max(cbl.captured_at)                              AS batch_captured_at
     FROM {{ source('ops', 'capture_batch_lead') }} AS cbl
     LEFT JOIN {{ ref('lgn_d_business_alias') }} AS al ON al.old_id = cbl.business_id
     GROUP BY coalesce(al.surviving_id, cbl.business_id), cbl.profile
@@ -38,11 +39,13 @@ engine_exclusion AS (
     WHERE x.origin <> 'HUMAN'
     GROUP BY x.business_id
 ),
-batch_validation AS (    -- the last time Save Validation saved a decision on any lead of the batch; reopening does not undo it
+batch_validation AS (    -- the last time Save Validation saved a decision on any lead of the batch; reopening does not undo it.
+                         -- Only after its capture: a lead found again brings its decision, not a validation of the new batch
     SELECT l.capture_batch_id AS capture_batch_id, max(d.validated_at) AS last_validated_at
     FROM {{ source('engine', 'lead_validated_out') }} AS d
     LEFT JOIN {{ ref('lgn_d_business_alias') }} AS al ON al.old_id = d.business_id
     INNER JOIN leads AS l ON l.business_id = coalesce(al.surviving_id, d.business_id) AND l.profile = d.profile
+    WHERE d.validated_at > l.batch_captured_at
     GROUP BY l.capture_batch_id
 )
 SELECT

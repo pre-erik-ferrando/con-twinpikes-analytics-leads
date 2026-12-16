@@ -697,3 +697,32 @@ def test_a_marked_batch_is_enriched_without_its_excluded_leads(ch):
     assert ectx.state == "CLOSED"
     assert {r["business_id"] for r in ch.select("web_validation_out", {"run_id": ectx.run_id})} == {leads[1]["business_id"]}
     assert ch.select("biz_capture_batch", {"capture_batch_id": ctx.capture_batch_id})[0]["enrich"] == "Enriched"
+
+
+def test_a_new_batch_does_not_inherit_the_last_validation_of_its_leads(ch):
+    """lgn_v_lead.dt_last_validated_at: a lead found again moves to the new batch with its decision, but the new batch
+    has no validation until Save Validation records one after its capture."""
+    from leadgen.steps.maintenance import record_validated
+    again = [item("p921", "Poolbau Wieder", ["Schwimmbadbauer"], "https://poolbau-wieder.at"),
+             item("p922", "Poolbau Nochmal", ["Schwimmbadbauer"], "https://poolbau-nochmal.at")]
+
+    def capture():
+        return run_capture(ch, FakeCapturer(again), CaptureRequest("AT", "POOL_SPECIALIST", ["AT-501"], ["Poolbau"], "ops", 20,
+                                                                   approve_stale_extract=True))[0].capture_batch_id
+
+    def last(batch):
+        return [(n, d is not None) for n, d in ch.client.query(
+            "SELECT count(), dt_last_validated_at FROM fld_bizlgn.lgn_v_lead WHERE des_capture_batch_id = %(b)s "
+            "GROUP BY dt_last_validated_at", parameters={"b": batch}).result_rows]
+
+    first = capture()
+    rows = ch.select("biz_lead_validation", {"capture_batch_id": first})
+    assert len(rows) == 2 and last(first) == [(2, False)]
+    ch.update("biz_lead_validation", rows[0]["row"], {"decision": "ACCEPTED"})
+    record_validated(ch, "AT", "POOL_SPECIALIST", "r")
+    assert last(first) == [(2, True)]
+    second = capture()
+    assert last(first) == [] and last(second) == [(2, False)]
+    ch.update("biz_lead_validation", rows[1]["row"], {"decision": "EXCLUDED", "exclusion_reason": "NOT_VALID"})
+    record_validated(ch, "AT", "POOL_SPECIALIST", "r")
+    assert last(second) == [(2, True)]
