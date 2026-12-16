@@ -238,7 +238,7 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         # the most it can be, because the leads Sales Ops excludes afterwards are not enriched
         C("leads_to_enrich", "UInt32", default="0"), C("estimated_cost_usd", "Nullable(Float64)", money=True),
         C("estimated_seconds", "Nullable(UInt32)"),
-        E("enrich", D.ENRICH_MARKS, default="'No'", physical_name="val_enrich"), C("requested_by", "String")],
+        E("enrich", D.BATCH_ENRICH_MARKS, default="'No'", physical_name="val_enrich"), C("requested_by", "String")],
         key=("capture_batch_id",), order_by=("row",), style_a=True,
         comment="One row per capture batch: Sales Ops marks val_enrich = Yes and Enrich analyses its leads not excluded"),
     Table(DB["biz"], "biz_run_approval", [

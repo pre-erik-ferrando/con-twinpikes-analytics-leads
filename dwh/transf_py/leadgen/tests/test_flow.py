@@ -1036,10 +1036,27 @@ def test_an_enrich_request_enriches_the_marked_batches_without_the_excluded_lead
     assert select_leads(ectx, ectx.config(), marked_only) == ([], [])             # done: nothing marked Yes
     store.advance(seconds=1)
     _capture(store, ITEMS)                                                        # found again, all analysed
-    assert store.select("biz_capture_batch")[-1]["leads_to_enrich"] == 0
+    assert (store.select("biz_capture_batch")[-1]["leads_to_enrich"], store.select("biz_capture_batch")[-1]["enrich"]) == \
+        (0, "Enriched")
     reopen(store, ctx.capture_batch_id, out, "ops")                               # wanted after all: its batch again
     store.update("biz_capture_batch", batch["row"], {"enrich": "Yes"})
     assert select_leads(ectx, ectx.config(), marked_only) == ([out], sorted(wanted))
+
+
+def test_a_batch_without_leads_to_enrich_says_so(store):
+    """Nothing to enrich (the client's, 16-12-2026): from the capture, or after Enrich if Sales Ops excluded them all."""
+    _capture(store, [ITEMS[1]])                                                   # a hotel: the filter takes it out
+    assert store.select("biz_capture_batch")[0]["enrich"] == "Nothing to enrich"
+    ctx, _ = _capture(store, ITEMS)
+    batch = store.select("biz_capture_batch")[1]
+    assert batch["enrich"] == "No"
+    for r in store.select("biz_lead_validation", {"capture_batch_id": ctx.capture_batch_id}):
+        store.update("biz_lead_validation", r["row"], {"decision": "EXCLUDED", "exclusion_reason": "NOT_VALID"})
+    store.update("biz_capture_batch", batch["row"], {"enrich": "Yes"})
+    ectx, _ = run_enrich(store, FakeProvider(), crawler(), EnrichRequest(None, "ops", only_marked=True, country="AT",
+                                                                         profile="POOL_SPECIALIST"))
+    assert ectx.state == "CLOSED" and not store.select("web_validation_out")
+    assert [r["enrich"] for r in store.select("biz_capture_batch")] == ["Nothing to enrich"] * 2
 
 
 def test_the_rows_the_engine_adds_keep_the_enriched_mark(store):

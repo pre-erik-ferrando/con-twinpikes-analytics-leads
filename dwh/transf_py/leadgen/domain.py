@@ -113,8 +113,9 @@ SF_REASONS = ("BUSINESS_CLOSED", "NO_POOL_EQUIPMENT", "ALREADY_CUSTOMER")
 RUN_TYPES = ("CAPTURE", "ENRICH", "REPROCESS_RULES", "SCORE_ONLY", "CUSTOMER_REMATCH", "IMPORT_LIST", "EXPORT",
              "COMPLETE", "VALIDATION")                 # VALIDATION: Intelek's Save Validation, recorded (15-12-2026)
 # What Intelek can request in biz_run_request (Annex A). COMPLETE is the whole run of DT.9.4 (steps/complete.py).
-ENRICH_MARKS = ("No", "Yes", "Enriched")      # biz_capture_batch.enrich: Sales Ops marks Yes, the engine Enriched;
-                                              # biz_lead_validation.enrich: the engine only (No, Enriched)
+ENRICH_MARKS = ("No", "Yes", "Enriched")      # biz_lead_validation.enrich: the engine only (No, Enriched)
+# biz_capture_batch.enrich: Sales Ops marks Yes; the engine the last two (no lead left, no lead it could ever take)
+BATCH_ENRICH_MARKS = (*ENRICH_MARKS, "Nothing to enrich")
 REQUEST_RUN_TYPES = ("COMPLETE", "REPROCESS_RULES", "SCORE_ONLY", "ENRICH")   # ENRICH: the client's (15-12-2026)
 RUN_STATES = ("REQUESTED", "SNAPSHOT_FROZEN", "NEEDS_APPROVAL", "RUNNING", "AWAITING_BATCHES",
               "COLLECTING", "CLOSED", "FAILED", "CANCELLED",

@@ -586,15 +586,17 @@ def _mark_enriched(ctx, business_ids: set[int]) -> None:
 
 
 def _mark_batches(ctx) -> None:
-    """val_enrich = Enriched on every capture batch with nothing left to enrich (the client's, 16-12-2026). A batch with
-    a lead still without analysis keeps its mark: the next launch takes only what is missing."""
+    """val_enrich of the capture batches with nothing left to enrich (the client's, 16-12-2026): Enriched, or Nothing to
+    enrich if none of their leads can be (all excluded, customers...). A batch with a lead still without analysis keeps
+    its mark: the next launch takes only what is missing."""
     batches = batch_leads(ctx.store, ctx.country, ctx.profile)
     ok = set(enrichable(ctx.store, ctx.country, ctx.profile, set().union(*(leads for _, leads in batches.values()))))
     left = ok - set(current_web(ctx.store, ctx.country, ctx.profile, ok))
-    rows = sorted(row for row, (r, leads) in batches.items()
-                  if not leads & left and (leads & ok or r["enrich"] == "Yes"))
-    if rows:
-        ctx.store.update("biz_capture_batch", rows, {"enrich": "Enriched"})
+    done = {row: "Enriched" if leads & ok else "Nothing to enrich" for row, (_, leads) in batches.items() if not leads & left}
+    for mark in sorted(set(done.values())):
+        rows = sorted(row for row, m in done.items() if m == mark and batches[row][0]["enrich"] != mark)
+        if rows:
+            ctx.store.update("biz_capture_batch", rows, {"enrich": mark})
 
 
 def _main_requests(store, run_id: str) -> dict[tuple, dict]:

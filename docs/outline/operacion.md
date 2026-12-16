@@ -36,7 +36,7 @@ lista). Necesita la VPN y el `.env`.
    - Desde Intelek, la tarea Enrich (`leadgen.enrich`, con `Credentials DWH` y la clave del modelo) enriquece
      las tandas con `val_enrich = Yes` en `biz_capture_batch`; una ejecución por país. Antes, Sales Ops excluye en
      `biz_lead_validation` los leads que no quiere (`des_decision = EXCLUDED` y su motivo): no se enriquecen ni se pagan.
-     Al terminar, el motor pone `Enriched` en la tanda y en cada lead que analizó, con la fecha del análisis y la
+     Al terminar, el motor pone `Enriched` en la tanda (`Nothing to enrich` si no tiene ningún lead que enriquecer) y en cada lead que analizó, con la fecha del análisis y la
      puntuación. `biz_capture_batch` trae los leads por enriquecer, el coste y el tiempo estimados al captar la tanda
      (el máximo; el tiempo, hasta 50 leads). Después se acepta o excluye cada lead, ya con la puntuación.
    - O bien: con las tandas marcadas, Sales Ops pide una ejecución `ENRICH` con país y perfil, sin tanda, en `biz_run_request`;

@@ -332,7 +332,8 @@ def evaluate_capture(ctx: RunContext, cfg, business_ids: set[int], source: str, 
 
 def batch_row(ctx: RunContext, cfg, views: dict, area_ids: list[str]) -> None:
     """The batch's row in biz_capture_batch, with enrich = No: Sales Ops marks it Yes in Intelek for Enrich to analyse
-    its leads, except the ones they exclude first (the client's, 16-12-2026)."""
+    its leads, except the ones they exclude first (the client's, 16-12-2026). Without leads to enrich it says so from
+    the start: Enriched if they were all analysed before, Nothing to enrich if it has none."""
     ok = set(enrichable(ctx.store, ctx.country, ctx.profile, set(views)))
     left = ok - set(current_web(ctx.store, ctx.country, ctx.profile, ok))             # found again: analysed already
     est = [enrich_estimates(cfg, views[b].master.get("website")) for b in left]
@@ -353,7 +354,7 @@ def batch_row(ctx: RunContext, cfg, views: dict, area_ids: list[str]) -> None:
         "leads_to_enrich": len(left),
         "estimated_cost_usd": round(sum(e["estimated_cost_usd"] for e in est), 2) if known else None,
         "estimated_seconds": sum(int(e["estimated_seconds"]) for e in est) if known else None,
-        "enrich": "No", "requested_by": ctx.requested_by}])
+        "enrich": "No" if left else "Enriched" if ok else "Nothing to enrich", "requested_by": ctx.requested_by}])
 
 
 def mark_rows(ctx: RunContext, business_ids: list[int]) -> None:
