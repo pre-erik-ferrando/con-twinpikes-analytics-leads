@@ -193,7 +193,7 @@ def lead_cards(store, country: str, profile: str | None, business_ids) -> dict[i
                   "website": m.get("website"), "region": area.get("region_name"), "subregion": area.get("area_name"),
                   "country_region_subregion": place_text(country, area.get("region_name"), area.get("area_name")),
                   "enriched_at": facts.get(b, {}).get("enriched_at"), "score": facts.get(b, {}).get("score"),
-                  "enrich": "Enriched" if b in facts else "No",    # a new row of an analysed lead (approved, reopened…) says so
+                  "enrich": "Enriched" if b in facts else "No",    # a new row of an analysed lead says so
                   **enrich_estimates(cfg, m.get("website"))}
     return out
 

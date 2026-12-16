@@ -1059,8 +1059,8 @@ def test_a_batch_without_leads_to_enrich_says_so(store):
     assert [r["enrich"] for r in store.select("biz_capture_batch")] == ["Nothing to enrich"] * 2
 
 
-def test_the_rows_the_engine_adds_keep_the_enriched_mark(store):
-    """Approving, rejecting or reopening adds a row: it says Enriched if the lead was analysed (found 16-12-2026)."""
+def test_approving_rejecting_and_reopening_change_the_row_of_the_lead(store):
+    """One row per lead (found 16-12-2026): approving, rejecting or reopening changes it, and it stays Enriched."""
     ctx, _ = _capture(store, ITEMS)
     run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops"))
     mark = lambda b: (lambda r: (r["decision"], r["enrich"]))(current_validations(store, "AT", "POOL_SPECIALIST")[b])  # noqa: E731
@@ -1073,6 +1073,15 @@ def test_the_rows_the_engine_adds_keep_the_enriched_mark(store):
     assert mark(ids[0]) == ("PENDING", "Enriched")
     store.advance(seconds=1)
     reject(store, ctx.capture_batch_id, ids[0], "NOT_VALID", "ops")
+    assert mark(ids[0]) == ("EXCLUDED", "Enriched")
+    reopen(store, ctx.capture_batch_id, ids[0], "boss")
+    [row] = store.select("biz_lead_validation", {"business_id": ids[0]})
+    assert (row["decision"], row["exclusion_reason"], row["reviewed_by"], row["enrich"]) == ("PENDING", None, "boss", "Enriched")
+    n = [r["business_id"] for r in store.select("biz_lead_validation")]
+    assert len(n) == len(set(n))
+    store.tables["biz_lead_validation"].remove(next(r for r in store.tables["biz_lead_validation"]
+                                                    if r["business_id"] == ids[0]))
+    reject(store, ctx.capture_batch_id, ids[0], "NOT_VALID", "ops")               # a lead without a row gets one
     assert mark(ids[0]) == ("EXCLUDED", "Enriched")
 
 

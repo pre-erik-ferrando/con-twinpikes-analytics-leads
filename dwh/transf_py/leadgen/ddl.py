@@ -17,8 +17,9 @@ where it is none of them (Intelek edits the row later) but orders the decisions.
 Every table Intelek edits starts with `row` (pk_row), its primary key: one number per row, max + 1 when the
 row is created (by Intelek, or by store.insert). Intelek modifies and deletes these rows in place, so a
 configuration record is one row: the engine changes it with store.update, never with a second row. The
-natural key (`key`) names what a record is about. The writeback tables keep one row per decision
-(validation, approval): their current one is the latest per natural key.
+natural key (`key`) names what a record is about. biz_lead_validation has one row per lead, changed
+in place by Intelek and by the engine; the other writeback tables keep one row per approval or request. The current one
+is the latest per natural key.
 """
 from __future__ import annotations
 

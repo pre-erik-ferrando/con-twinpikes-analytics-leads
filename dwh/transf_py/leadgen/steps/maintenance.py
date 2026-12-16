@@ -150,6 +150,29 @@ def to_review(store, capture_batch_id: str) -> list[int]:
                   and not is_customer(matches.get(b)))
 
 
+def _decide(store, batch: dict, ids: list[int], by: str, values: dict) -> None:
+    """A decision of Sales Ops on these leads, in the row each one has in biz_lead_validation (one row per lead, found
+    16-12-2026: a second row let Sales Ops edit the old one). A lead without a row gets one; so does, after a merge, a
+    lead whose current decision is in the absorbed business's row, because its own older row would not count."""
+    values = {**dict.fromkeys(("exclusion_reason", "subsidiary_code", "customer_code", "duplicate_of", "active_filter")),
+              **values, "reviewed_by": by}
+    country, profile = batch["country"], batch["profile"]
+    own: dict[int, dict] = {}
+    for v in store.select("biz_lead_validation", {"country": country, "profile": profile}):
+        old = own.get(v["business_id"])
+        if old is None or (v["row_created_at"], v["reviewed_by"]) >= (old["row_created_at"], old["reviewed_by"]):
+            own[v["business_id"]] = v
+    current = current_validations(store, country, profile)
+    rows = {b: own[b]["row"] for b in ids if b in own and current.get(b, own[b])["row"] == own[b]["row"]}
+    if rows:
+        store.update("biz_lead_validation", sorted(rows.values()), values)
+    new = [b for b in ids if b not in rows]
+    cards = lead_cards(store, country, profile, new)
+    store.insert("biz_lead_validation", [{
+        "business_id": b, **cards[b], "profile": profile, "country": country, "run_id": batch["run_id"],
+        "capture_batch_id": batch["capture_batch_id"], "captured_at": _second(batch["captured_at"]), **values} for b in new])
+
+
 def approve_rest(store, capture_batch_id: str, by: str, visible: list[int] | None = None,
                  active_filter: str | None = None) -> int:
     """Approves the PENDING leads of the batch: only those shown (`visible`) or, with visible=None,
@@ -157,12 +180,8 @@ def approve_rest(store, capture_batch_id: str, by: str, visible: list[int] | Non
     batch = store.select("capture_batch", {"capture_batch_id": capture_batch_id})[0]
     pending = to_review(store, capture_batch_id)
     ids = [b for b in pending if visible is None or b in set(visible)]
-    cards = lead_cards(store, batch["country"], batch["profile"], ids)
-    store.insert("biz_lead_validation", [{
-        "business_id": b, **cards[b], "profile": batch["profile"], "country": batch["country"], "run_id": batch["run_id"],
-        "capture_batch_id": capture_batch_id, "captured_at": _second(batch["captured_at"]), "decision": "ACCEPTED",
-        "approval_scope": "REST_OF_BATCH" if visible is None else "LEAD", "active_filter": active_filter,
-        "reviewed_by": by} for b in ids])
+    _decide(store, batch, ids, by, {"decision": "ACCEPTED", "active_filter": active_filter,
+                                    "approval_scope": "REST_OF_BATCH" if visible is None else "LEAD"})
     return len(ids)
 
 
@@ -192,12 +211,9 @@ def reject(store, capture_batch_id: str, business_id: int, reason: str, by: str,
         raise ValueError(f"{reason} needs the customer code")
     if r.get("requires_duplicate_of") and not duplicate_of:
         raise ValueError(f"{reason} needs the business that stays (duplicate_of)")
-    store.insert("biz_lead_validation", [{
-        "business_id": business_id, **lead_cards(store, batch["country"], batch["profile"], [business_id])[business_id],
-        "profile": batch["profile"], "country": batch["country"], "run_id": batch["run_id"],
-        "capture_batch_id": capture_batch_id, "captured_at": _second(batch["captured_at"]), "decision": "EXCLUDED", "exclusion_reason": reason,
-        "customer_code": customer_code, "subsidiary_code": subsidiary_code, "duplicate_of": duplicate_of,
-        "comment": comment, "approval_scope": "LEAD", "reviewed_by": by}])
+    _decide(store, batch, [business_id], by, {
+        "decision": "EXCLUDED", "exclusion_reason": reason, "customer_code": customer_code,
+        "subsidiary_code": subsidiary_code, "duplicate_of": duplicate_of, "comment": comment, "approval_scope": "LEAD"})
 
 
 def cancel_run(store, run_id: str, by: str) -> dict:
@@ -222,8 +238,8 @@ def cancel_run(store, run_id: str, by: str) -> dict:
 
 
 def reopen(store, capture_batch_id: str, business_id: int, by: str) -> None:
-    """Approved or Rejected -> To review, only before export (review DT.8). Reopening is inserting a PENDING
-    row; reopening an ALREADY_CUSTOMER rejection also retracts the customer correction it created, so the
+    """Approved or Rejected -> To review, only before export (review DT.8). Reopening sets the lead's row
+    back to PENDING; reopening an ALREADY_CUSTOMER rejection also retracts the customer correction it created, so the
     automatic match decides again, and reopening a DUPLICATE one undoes the merge (UNALIAS)."""
     batch = store.select("capture_batch", {"capture_batch_id": capture_batch_id})[0]
     if business_id in published_ids(store, batch["country"]):
@@ -242,10 +258,7 @@ def reopen(store, capture_batch_id: str, business_id: int, by: str) -> None:
             "run_id": batch["run_id"], "business_id": business_id, "country": batch["country"],
             "profile": batch["profile"], "match_pass": "MANUAL", "origin": "HUMAN", "outcome": "RETRACTED",
             "signal": "HUMAN", "reason_text": f"Sales Ops reopened the lead ({by}): not a customer correction any more"}])
-    store.insert("biz_lead_validation", [{
-        "business_id": business_id, **lead_cards(store, batch["country"], batch["profile"], [business_id])[business_id],
-        "profile": batch["profile"], "country": batch["country"], "run_id": batch["run_id"],
-        "capture_batch_id": capture_batch_id, "captured_at": _second(batch["captured_at"]), "decision": "PENDING", "approval_scope": "LEAD", "reviewed_by": by}])
+    _decide(store, batch, [business_id], by, {"decision": "PENDING", "approval_scope": "LEAD"})
 
 
 # --------------------------------------------------------------------------- Salesforce status (DT.8.4)
