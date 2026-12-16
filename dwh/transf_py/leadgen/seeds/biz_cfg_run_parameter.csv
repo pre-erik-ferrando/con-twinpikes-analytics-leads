@@ -59,6 +59,8 @@ country,parameter,value,value_type,unit,notes
 ,render_price_per_page_usd,0,FLOAT,USD,"browser rendering runs on our machine (Playwright): free; a price only if a paid browser API is used"
 ,batch_poll_interval_min,15,INT,min,
 ,cost_approval_threshold_usd,10,FLOAT,USD,
+,enrich_cost_per_lead_usd,0.04,FLOAT,USD,[PROPUESTA] shown to Sales Ops per lead: average model cost of 94 leads up to 2026-12-16 (the approval uses its own upper bound)
+,enrich_seconds_per_lead,35,INT,s,[PROPUESTA] shown to Sales Ops per lead: average of 42 leads whose website was downloaded up to 2026-12-16 (DIRECT mode)
 ,cost_overrun_ratio,0.20,FLOAT,,
 ,llm_max_charge_usd,,FLOAT,USD,[PENDIENTE]
 ,vies_max_retries,3,INT,,

@@ -8,7 +8,7 @@ import re
 from ..config import Config
 from ..geo import AdminArea, AreaIndex, polygons_from_geojson
 from ..matching import CustomerIndex, LeadFacts, MatchConfig, MatchResult, match, resolve_priority
-from ..normalize import email_domain, name_keys, normalize_postal_code, normalize_text
+from ..normalize import email_domain, name_keys, normalize_postal_code, normalize_text, registrable_domain
 from ..identity import resolve_alias
 from ..state import BusinessView, RunContext, aliases, business_views, customer_index, latest
 
@@ -154,8 +154,21 @@ def current_web(store, country: str, profile: str | None, business_ids: set[int]
     return {k[0]: v for k, v in latest(rows, ("business_id",), by="enriched_at").items()}
 
 
+def enrich_estimates(cfg, website: str | None) -> dict:
+    """Estimated cost and time of enriching one lead (DF: Sales Ops sees both before launching): the averages of past
+    runs, in biz_cfg_run_parameter; 0 without a website of its own (nothing to download, no model call unless it has
+    customer candidates). None if the parameter is missing: never a value of the code."""
+    builders = cfg.shared_domains("SITE_BUILDER")
+    domain = registrable_domain(website, builders)
+    if not domain or domain in cfg.shared_domains() - builders:
+        return {"estimated_cost_usd": 0.0, "estimated_seconds": 0}
+    return {"estimated_cost_usd": cfg.param("enrich_cost_per_lead_usd"),
+            "estimated_seconds": cfg.param("enrich_seconds_per_lead")}
+
+
 def lead_cards(store, country: str, profile: str | None, business_ids) -> dict[int, dict]:
-    """business_id -> name, phone, website, region, subregion, enriched_at and score as lgn_v_lead shows them
+    """business_id -> name, phone, website, region, subregion, enriched_at and score as lgn_v_lead shows them, and the
+    estimated cost and time of enriching it
     (master listing; the website's phone before Google's), copied into each biz_lead_validation row so Sales Ops sees whom
     it decides on (the client's, 15-12-2026)."""
     ids = set(business_ids)
@@ -163,8 +176,8 @@ def lead_cards(store, country: str, profile: str | None, business_ids) -> dict[i
         return {}
     views = business_views(store, country, ids)
     web = current_web(store, country, profile, ids)
-    areas = {a["admin_code"]: a for a in RunContext(store, "", "", country, profile or "", "").config()
-             .search_areas().values() if a.get("level") == "SUBREGION"}
+    cfg = RunContext(store, "", "", country, profile or "", "").config()
+    areas = {a["admin_code"]: a for a in cfg.search_areas().values() if a.get("level") == "SUBREGION"}
     facts = store.lead_facts(country, profile, set(web))
     out = {}
     for b in ids:
@@ -172,7 +185,7 @@ def lead_cards(store, country: str, profile: str | None, business_ids) -> dict[i
         area = areas.get(m.get("subregion_code")) or {}
         out[b] = {"name": m.get("name"), "phone": web.get(b, {}).get("phone_e164") or m.get("phone_e164"),
                   "website": m.get("website"), "region": area.get("region_name"), "subregion": area.get("area_name"),
-                  "enriched_at": facts.get(b, {}).get("enriched_at"), "score": facts.get(b, {}).get("score")}
+                  "enriched_at": facts.get(b, {}).get("enriched_at"), "score": facts.get(b, {}).get("score"), **enrich_estimates(cfg, m.get("website"))}
     return out
 
 

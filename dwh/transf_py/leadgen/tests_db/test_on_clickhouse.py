@@ -649,6 +649,9 @@ def test_languages_are_stored_by_name_and_read_as_codes(ch):
     assert q("SELECT DISTINCT default_language FROM fld_stglgn.lgn_a_search_area "
              "WHERE default_language IS NOT NULL").result_rows == [("de",)]
     assert {v for (v,) in q("SELECT DISTINCT des_language FROM fld_bizlgn.lgn_v_search_area").result_rows} == {"German"}
+    for view in ("lgn_v_lead", "lgn_v_run_lead"):                              # the lead's subregion, same name
+        assert ("German",) in q(f"SELECT DISTINCT des_language FROM fld_bizlgn.{view}").result_rows, view
+    assert q("SELECT countIf(isNull(des_language)) FROM fld_bizlgn.lgn_v_run_lead WHERE des_row_type = 'AREA'").result_rows == [(0,)]
 
 
 def test_validation_ids_are_stored_as_text_and_read_as_numbers(ch):

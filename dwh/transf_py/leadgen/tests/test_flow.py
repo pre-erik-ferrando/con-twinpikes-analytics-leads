@@ -995,6 +995,9 @@ def test_an_enrich_request_enriches_only_the_leads_marked_in_intelek(store):
     # what Sales Ops needs to recognise the lead, as lgn_v_lead shows it (the client's, 15-12-2026)
     assert ("Poolbau Huber", "+43662123456", "https://poolbau-huber.at", "Salzburg", "Salzburg(Stadt)") in \
         {(r["name"], r["phone"], r["website"], r["region"], r["subregion"]) for r in rows}
+    # estimated cost and time of enriching each one: 0 without a website of its own
+    assert {(bool(r["website"]), r["estimated_cost_usd"], r["estimated_seconds"]) for r in rows} == \
+        {(True, 0.04, 35), (False, 0.0, 0)}
     marked = rows[0]
     store.update("biz_lead_validation", marked["row"], {"enrich": "Yes"})               # Intelek edits in place
     store.insert("biz_run_request", [{"run_type": "ENRICH", "request_id": "00000000-0000-0000-0000-000000000003",

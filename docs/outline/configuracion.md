@@ -40,5 +40,5 @@ subregiones sin cuadrante, marcas sin grupo y países sin lista de marcas propia
 ## Parámetros técnicos
 
 `biz_cfg_run_parameter` (anexo B.22 con los cambios de la revisión): topes de gasto, límites del
-rastreo, presupuesto de tokens, modelo y modelo de la segunda comprobación (`llm_check_model`), modos de envío, umbral de aprobación de coste (10 USD),
+rastreo, presupuesto de tokens, modelo y modelo de la segunda comprobación (`llm_check_model`), modos de envío, umbral de aprobación de coste (10 USD), coste y segundos por lead que se muestran a Sales Ops (`enrich_cost_per_lead_usd`, `enrich_seconds_per_lead`),
 antigüedad del extracto (7 días, definición v3.3), referencia de reseñas provisional (34,8 y 10,5, Austria).

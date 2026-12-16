@@ -59,6 +59,7 @@ SELECT
     b.subregion_code                                                  AS des_subregion_code,
     sa.area_name                                                      AS des_subregion,
     sa.region_name                                                    AS des_region,
+    {{ lgn_language_name('sa.default_language') }}                    AS des_language,   -- the subregion's
     b.municipality_code                                               AS des_municipality_code,
     z.quadrant                                                        AS des_quadrant,
     b.latitude                                                        AS val_latitude,

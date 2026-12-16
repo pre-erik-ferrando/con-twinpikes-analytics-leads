@@ -5,7 +5,7 @@
 --   * RUN: one row with empty lead columns for a run without leads (waiting for approval, capturing, SCORE_ONLY);
 --   * LEAD with empty run columns: a lead whose batch has no run here (none in normal operation: every batch is
 --     created by a run), so every lead of lgn_v_lead is in this view exactly once;
---   * AREA: one row per subregion of lgn_v_search_area (pk_area_id, country, region, subregion, code, quadrant
+--   * AREA: one row per subregion of lgn_v_search_area (pk_area_id, country, region, subregion, code, quadrant, language
 --     in the lead's columns of the same name), so filtering country or region narrows areas and leads together;
 --     des_capture_batch_id is the latest batch that searched it and dt_last_captured_at when (empty: never).
 -- Only runs that are not part of another one: a COMPLETE run's CAPTURE and ENRICH are left out (their cost is the
@@ -68,7 +68,8 @@ UNION ALL
 {#- the lead's columns, in lgn_v_lead's order, empty except the geography: listed from the built view, so the
     area rows do not read it (a third copy of lgn_v_lead makes the query plan too big for ClickHouse) -#}
 {%- set geo = {'des_region': 'a.des_region', 'des_subregion': 'a.des_subregion',
-               'des_subregion_code': 'a.des_subregion_code', 'des_quadrant': 'a.des_quadrant'} -%}
+               'des_subregion_code': 'a.des_subregion_code', 'des_quadrant': 'a.des_quadrant',
+               'des_language': 'a.des_language'} -%}
 {%- set lead_cols = [] -%}
 {%- if execute -%}
   {%- for c in adapter.get_columns_in_relation(ref('lgn_v_lead')) -%}

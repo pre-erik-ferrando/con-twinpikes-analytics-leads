@@ -220,6 +220,8 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         # copied by the engine too (read-only). enriched_at is text: empty until the analysis, and Intelek could not
         # save edits with a Nullable date in this table. The score is the one of that moment; lgn_v_lead has the live one
         C("enriched_at"), C("score", "Nullable(Float64)"),
+        # what enriching the lead costs and takes, for Sales Ops to add up before launching (common.enrich_estimates)
+        C("estimated_cost_usd", "Nullable(Float64)", money=True), C("estimated_seconds", "Nullable(UInt32)"),
         E("decision", D.VALIDATION_DECISIONS),
         C("exclusion_reason", NS, D.VALIDATION_REASONS), C("subsidiary_code"), C("customer_code"),
         Col("duplicate_of", NS, big_id=True, physical_name="val_duplicate_of"), C("comment"), C("approval_scope", NLC, D.APPROVAL_SCOPES),

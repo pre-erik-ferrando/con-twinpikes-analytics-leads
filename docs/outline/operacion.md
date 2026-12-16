@@ -33,7 +33,9 @@ lista). Necesita la VPN y el `.env`.
 3. **Enriquecimiento**: `enrich --capture-batch cb_… [--mode AUTO|BATCH|DIRECT] [--max-leads N] [--only-marked]`.
    - Desde Intelek, la tarea Enrich (`leadgen.enrich`, con `Credentials DWH` y la clave del modelo) enriquece
      los leads con `val_enrich = Yes` de cada país que tenga marcas; una ejecución por país. Al terminar, el motor
-     pone `Enriched` en los que analizó, con la fecha del análisis y la puntuación.
+     pone `Enriched` en los que analizó, con la fecha del análisis y la puntuación. Antes de
+     lanzar, sumar `imp_estimated_cost_usd` y `val_estimated_seconds` de los marcados da el coste y el tiempo estimados
+     (el tiempo, hasta 50 leads).
    - O bien: Sales Ops marca `val_enrich = Yes` en `biz_lead_validation` (la captación deja una fila
      PENDING por lead, con No, y con nombre, teléfono, web, región y subregión del lead para reconocerlo) y pide una ejecución `ENRICH` con país y perfil, sin tanda, en `biz_run_request`;
      `poll` la lanza y enriquece todos los marcados, de cualquier tanda (lo mismo que

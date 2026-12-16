@@ -716,6 +716,8 @@ sources:
           - name: dt_captured_at
           - name: des_enriched_at
           - name: val_score
+          - name: imp_estimated_cost_usd
+          - name: val_estimated_seconds
           - name: des_decision
           - name: des_exclusion_reason
           - name: des_subsidiary_code
