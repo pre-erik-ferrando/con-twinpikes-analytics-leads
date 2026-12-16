@@ -338,12 +338,18 @@ def batch_row(ctx: RunContext, cfg, views: dict, area_ids: list[str]) -> None:
     est = [enrich_estimates(cfg, views[b].master.get("website")) for b in left]
     known = all(None not in e.values() for e in est)
     areas = cfg.search_areas()
-    names = [place_text(ctx.country, a.get("region_name"), a.get("area_name")) if a.get("level") == "SUBREGION"
-             else f"{ctx.country} - {a.get('area_name')}" for a in (areas[i] for i in area_ids if i in areas)]
+    # (region, subregion) of each area searched; a whole region has no subregion
+    places = [(a.get("region_name"), a.get("area_name")) if a.get("level") == "SUBREGION" else (a.get("area_name"), None)
+              for a in (areas[i] for i in area_ids if i in areas)]
+    names = [place_text(ctx.country, r, s) if s else f"{ctx.country} - {r}" for r, s in places]
+
+    def joined(values) -> str | None:
+        return "; ".join(dict.fromkeys(v for v in values if v)) or None
     batch = ctx.store.select("capture_batch", {"capture_batch_id": ctx.capture_batch_id})[0]
     ctx.store.insert("biz_capture_batch", [{
-        "capture_batch_id": ctx.capture_batch_id, "country_region_subregion": "; ".join(n for n in names if n) or None,
-        "country": ctx.country, "profile": ctx.profile, "captured_at": batch["captured_at"].replace(microsecond=0),
+        "capture_batch_id": ctx.capture_batch_id, "country_region_subregion": joined(names),
+        "country": ctx.country, "region": joined(r for r, _ in places), "subregion": joined(s for _, s in places),
+        "profile": ctx.profile, "captured_at": batch["captured_at"].replace(microsecond=0),
         "leads_to_enrich": len(left),
         "estimated_cost_usd": round(sum(e["estimated_cost_usd"] for e in est), 2) if known else None,
         "estimated_seconds": sum(int(e["estimated_seconds"]) for e in est) if known else None,

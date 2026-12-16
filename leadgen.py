@@ -299,7 +299,7 @@ def _batch(capture_batch: str | None) -> str:
 def save_validation(by: str | None = None, credentials_dwh=None) -> dict:
     """3. Save of the validation (DT.8.1): every lead still To review becomes Approved, in every capture batch (the
     client's, 15-12-2026: no batch to choose), and every decision new since the last save gets its date
-    (lgn_v_lead.dt_validated_at). Per batch from the command line: approve-rest --capture-batch."""
+    (lgn_f_validation.validated_at; the batch's last one is lgn_v_lead.dt_last_validated_at). Per batch from the command line: approve-rest --capture-batch."""
     from leadgen.steps.maintenance import approve_rest, record_validated
     _credentials(credentials_dwh)
     st = store()

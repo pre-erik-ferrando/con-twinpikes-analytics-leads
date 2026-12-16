@@ -737,6 +737,8 @@ sources:
           - name: pk_capture_batch_id
           - name: des_country_region_subregion
           - name: des_country
+          - name: des_region
+          - name: des_subregion
           - name: des_profile
           - name: dt_captured_at
           - name: val_leads_to_enrich

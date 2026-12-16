@@ -1001,6 +1001,7 @@ def test_an_enrich_request_enriches_the_marked_batches_without_the_excluded_lead
     [batch] = store.select("biz_capture_batch")
     assert (batch["capture_batch_id"], batch["enrich"], batch["country_region_subregion"]) == \
         (ctx.capture_batch_id, "No", "AT - Salzburg - Salzburg(Stadt)")
+    assert (batch["country"], batch["region"], batch["subregion"]) == ("AT", "Salzburg", "Salzburg(Stadt)")
     assert batch["captured_at"] == captured.replace(microsecond=0)
     assert (batch["leads_to_enrich"], batch["estimated_cost_usd"], batch["estimated_seconds"]) == \
         (len(rows), round(sum(r["estimated_cost_usd"] for r in rows), 2), sum(r["estimated_seconds"] for r in rows))

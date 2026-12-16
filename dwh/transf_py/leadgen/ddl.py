@@ -227,12 +227,13 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         C("exclusion_reason", NS, D.VALIDATION_REASONS), C("subsidiary_code"), C("customer_code"),
         Col("duplicate_of", NS, big_id=True, physical_name="val_duplicate_of"), C("comment"), C("approval_scope", NLC, D.APPROVAL_SCOPES),
         C("active_filter"), E("enrich", D.ENRICH_MARKS, default="'No'", physical_name="val_enrich"), C("reviewed_by", "String"),
-        C("row_created_at", TS, default="now64(3)")],  # not the validation date: lgn_v_lead.dt_validated_at
+        C("row_created_at", TS, default="now64(3)")],  # not the validation date: lgn_f_validation.validated_at
         key=("business_id", "profile"), order_by=("row",), style_a=True,
         comment="Sales Ops decision per lead; current = argMax by (row_created_at, reviewed_by)"),
     Table(DB["biz"], "biz_capture_batch", [
         ROW, C("capture_batch_id", "String"), C("country_region_subregion"),      # several areas: joined by "; "
-        C("country", LC, D.COUNTRIES), C("profile", LC, D.PROFILES), C("captured_at", "DateTime", default="now()"),
+        C("country", LC, D.COUNTRIES), C("region"), C("subregion"),     # subregion empty: the whole region was searched
+        C("profile", LC, D.PROFILES), C("captured_at", "DateTime", default="now()"),
         # what was left to enrich when the batch was captured, and its estimated cost and time (the sum of its leads'):
         # the most it can be, because the leads Sales Ops excludes afterwards are not enriched
         C("leads_to_enrich", "UInt32", default="0"), C("estimated_cost_usd", "Nullable(Float64)", money=True),

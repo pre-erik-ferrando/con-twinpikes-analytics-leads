@@ -37,6 +37,13 @@ engine_exclusion AS (
     FROM {{ ref('lgn_f_exclusion') }} AS x
     WHERE x.origin <> 'HUMAN'
     GROUP BY x.business_id
+),
+batch_validation AS (    -- the last time Save Validation saved a decision on any lead of the batch; reopening does not undo it
+    SELECT l.capture_batch_id AS capture_batch_id, max(d.validated_at) AS last_validated_at
+    FROM {{ source('engine', 'lead_validated_out') }} AS d
+    LEFT JOIN {{ ref('lgn_d_business_alias') }} AS al ON al.old_id = d.business_id
+    INNER JOIN leads AS l ON l.business_id = coalesce(al.surviving_id, d.business_id) AND l.profile = d.profile
+    GROUP BY l.capture_batch_id
 )
 SELECT
     l.business_id                                                     AS pk_business_id,
@@ -119,17 +126,18 @@ SELECT
     sf.status_month                                                   AS des_sf_status_month,
     -- appearances
     l.capture_batch_id                                                AS des_capture_batch_id,
-    -- captured: the batch above; enriched: the latest website analysis; validated: when Save Validation saw the
-    -- current decision (lgn_f_validation)
+    -- captured: the batch above; enriched: the latest website analysis; last validated: of the whole batch, the
+    -- same for all its leads, decided or not (the date of each decision is in lgn_f_validation)
     cb.captured_at                                                    AS dt_captured_at,
     e.enriched_at                                                     AS dt_enriched_at,
-    v.validated_at                                                    AS dt_validated_at,
+    bv.last_validated_at                                              AS dt_last_validated_at,
     l.first_captured_at                                               AS dt_first_captured_at,
     b.last_seen_at                                                    AS dt_last_seen_at
 FROM leads AS l
 LEFT JOIN (SELECT c.capture_batch_id AS capture_batch_id, min(c.captured_at) AS captured_at
            FROM {{ source('ops', 'capture_batch') }} AS c GROUP BY c.capture_batch_id) AS cb
        ON cb.capture_batch_id = l.capture_batch_id
+LEFT JOIN batch_validation AS bv ON bv.capture_batch_id = l.capture_batch_id
 LEFT JOIN {{ ref('lgn_d_business') }} AS b ON b.business_id = l.business_id
 LEFT JOIN {{ ref('lgn_d_enrichment') }} AS e ON e.business_id = l.business_id AND e.profile = l.profile
 LEFT JOIN {{ ref('lgn_f_score') }} AS s ON s.business_id = l.business_id AND s.profile = l.profile

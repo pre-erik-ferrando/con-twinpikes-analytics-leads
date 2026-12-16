@@ -113,7 +113,7 @@ def test_full_flow_then_every_dbt_model_and_test(ch, tmp_path):
 
 
 def test_the_three_dates_of_a_lead_and_its_score_in_the_validation_table(ch):
-    """lgn_v_lead: captured, enriched and validated at. biz_lead_validation: enriched at (text) and score, the same."""
+    """lgn_v_lead: captured, enriched and, of the batch, last validated at. biz_lead_validation: enriched at (text) and score, the same."""
     from leadgen.state import current_validations
     from leadgen.steps.maintenance import record_validated
     q = ch.client.query
@@ -134,15 +134,21 @@ def test_the_three_dates_of_a_lead_and_its_score_in_the_validation_table(ch):
     ch.update_each("biz_lead_validation", {row: old, other: old2})
     # validated at: empty until the save, the save's date after it, empty again when reopened in place
     v = next(v for v in current_validations(ch, "AT", "POOL_SPECIALIST").values() if v["decision"] == "ACCEPTED")
-    at = lambda: q("SELECT dt_validated_at FROM fld_bizlgn.lgn_v_lead WHERE pk_business_id = %(b)s "  # noqa: E731
-                   "AND pk_profile = 'POOL_SPECIALIST'", parameters={"b": v["business_id"]}).result_rows
+    at = lambda: q("SELECT validated_at FROM fld_bizlgn.lgn_f_validation WHERE business_id = %(b)s "  # noqa: E731
+                   "AND profile = 'POOL_SPECIALIST'", parameters={"b": v["business_id"]}).result_rows
     assert at() == [(None,)]
+    last = lambda: q("SELECT DISTINCT dt_last_validated_at FROM fld_bizlgn.lgn_v_lead WHERE des_capture_batch_id = "  # noqa: E731
+                     "(SELECT des_capture_batch_id FROM fld_bizlgn.lgn_v_lead WHERE pk_business_id = %(b)s "
+                     "AND pk_profile = 'POOL_SPECIALIST')", parameters={"b": v["business_id"]}).result_rows
+    assert last() == [(None,)]                                  # the batch's: one value for all its leads
     assert record_validated(ch, "AT", "POOL_SPECIALIST", "r") >= 1
     first = at()
-    assert first[0][0] is not None
+    assert first[0][0] is not None and last() == first
+    assert q("SELECT count() FROM fld_bizlgn.lgn_v_lead WHERE isNotNull(dt_last_validated_at) "
+             "AND ifNull(des_decision, 'PENDING') = 'PENDING'").result_rows[0][0] > 0      # leads not decided too
     assert record_validated(ch, "AT", "POOL_SPECIALIST", "r") == 0 and at() == first
     ch.update("biz_lead_validation", v["row"], {"decision": "PENDING"})
-    assert at() == [(None,)]
+    assert at() == [(None,)] and last() == first                # reopened: the batch keeps its last validation
     ch.update("biz_lead_validation", v["row"], {"decision": "ACCEPTED"})
     assert at() == first
 
