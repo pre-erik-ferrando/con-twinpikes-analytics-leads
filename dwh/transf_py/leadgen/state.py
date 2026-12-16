@@ -1,7 +1,7 @@
 """Reading the current state of the engine's insert-only tables, and the run context.
 
 Every "current" here is resolved in Python with the same rule as the SQL views: the latest row by
-inserted_at for the natural key (argMax).
+its time column (inserted_at, or the one of ddl.Table.stamp) for the natural key (argMax).
 """
 from __future__ import annotations
 
@@ -16,11 +16,12 @@ from .matching import Customer, CustomerIndex
 from .normalize import normalize_text
 
 
-def latest(rows: list[dict], key: tuple[str, ...]) -> dict[tuple, dict]:
+def latest(rows: list[dict], key: tuple[str, ...], by: str = "inserted_at") -> dict[tuple, dict]:
+    """The latest row per key; `by`: the table's time column (ddl.Table.stamp)."""
     out: dict[tuple, dict] = {}
     for r in rows:
         k = tuple(r.get(c) for c in key)
-        if k not in out or r["inserted_at"] >= out[k]["inserted_at"]:
+        if k not in out or r[by] >= out[k][by]:
             out[k] = r
     return out
 
@@ -200,7 +201,7 @@ def current_validations(store, country: str, profile: str | None = None) -> dict
         if bid != r["business_id"] and r["decision"] == "EXCLUDED" and r.get("exclusion_reason") == "DUPLICATE":
             continue
         cur = out.get(bid)
-        if cur is None or (r["inserted_at"], r["reviewed_by"]) >= (cur["inserted_at"], cur["reviewed_by"]):
+        if cur is None or (r["row_created_at"], r["reviewed_by"]) >= (cur["row_created_at"], cur["reviewed_by"]):
             out[bid] = r
     return out
 

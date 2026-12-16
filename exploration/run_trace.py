@@ -68,7 +68,7 @@ def save(folder: Path, table: str, rows: list[dict], drop=()) -> int:
 
 def latest(rows: list[dict], key: str) -> dict:
     out = {}
-    for r in sorted(rows, key=lambda r: str(r.get("inserted_at") or r.get("loaded_at") or "")):
+    for r in sorted(rows, key=lambda r: str(r.get("inserted_at") or r.get("enriched_at") or r.get("loaded_at") or "")):
         out[r[key]] = r
     return out
 
@@ -275,7 +275,7 @@ def main_verdicts(st, val: dict) -> dict[int, tuple[str, str | None]]:
     out = {}
     for b, w in over.items():
         mine = sorted((r for r in resps if r["custom_id"] == w["custom_id"]
-                       and str(r.get("loaded_at") or "") <= str(w.get("inserted_at") or "~")),
+                       and str(r.get("loaded_at") or "") <= str(w.get("enriched_at") or "~")),
                       key=lambda r: str(r.get("loaded_at") or ""))
         obj = _usable(mine[-1]) if mine else None
         out[b] = (obj["validation"], norm(obj.get("validation_reason")) or None) if obj else ("REVIEW", None)
@@ -299,13 +299,13 @@ def check_verdicts(st, reqs, val: dict, crawl_of: dict) -> dict[int, dict | None
             or is_overruled(w)]
     ids = {prompt.check_custom_id(b, v): b for b in bids for v in versions}
     asked = {ids[r["custom_id"]] for r in (st.select("llm_request", {"custom_id": list(ids)}) if ids else [])
-             if str(r.get("loaded_at") or "") <= str(val[ids[r["custom_id"]]].get("inserted_at") or "~")}
+             if str(r.get("loaded_at") or "") <= str(val[ids[r["custom_id"]]].get("enriched_at") or "~")}
     out: dict[int, dict | None] = {b: None if b in asked else {"verdict": "NOT_RUN"} for b in bids}
     out.update({b: {"verdict": "NO_CONTENT"} for b in no_content})
     for r in sorted(st.select("llm_response", {"custom_id": list(ids)}) if ids else [],
                     key=lambda r: str(r.get("loaded_at") or "")):
         b = ids[r["custom_id"]]
-        if str(r.get("loaded_at") or "") <= str(val[b].get("inserted_at") or "~") and _check_verdict(r):
+        if str(r.get("loaded_at") or "") <= str(val[b].get("enriched_at") or "~") and _check_verdict(r):
             out[b] = _check_verdict(r)
     return out
 

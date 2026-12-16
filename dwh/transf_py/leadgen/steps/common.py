@@ -151,12 +151,12 @@ def current_web(store, country: str, profile: str | None, business_ids: set[int]
     rows = [{**r, "business_id": resolve_alias(r["business_id"], al)}
             for r in store.select("web_validation_out", {"country": country}) if r.get("profile") == profile]
     rows = [r for r in rows if business_ids is None or r["business_id"] in business_ids]
-    return {k[0]: v for k, v in latest(rows, ("business_id",)).items()}
+    return {k[0]: v for k, v in latest(rows, ("business_id",), by="enriched_at").items()}
 
 
 def lead_cards(store, country: str, profile: str | None, business_ids) -> dict[int, dict]:
-    """business_id -> name, phone, website, region and subregion as lgn_v_lead shows them (master listing;
-    the website's phone before Google's), copied into each biz_lead_validation row so Sales Ops sees whom
+    """business_id -> name, phone, website, region, subregion, enriched_at and score as lgn_v_lead shows them
+    (master listing; the website's phone before Google's), copied into each biz_lead_validation row so Sales Ops sees whom
     it decides on (the client's, 15-12-2026)."""
     ids = set(business_ids)
     if not ids:
@@ -165,12 +165,14 @@ def lead_cards(store, country: str, profile: str | None, business_ids) -> dict[i
     web = current_web(store, country, profile, ids)
     areas = {a["admin_code"]: a for a in RunContext(store, "", "", country, profile or "", "").config()
              .search_areas().values() if a.get("level") == "SUBREGION"}
+    facts = store.lead_facts(country, profile, set(web))
     out = {}
     for b in ids:
         m = views[b].master if b in views else {}
         area = areas.get(m.get("subregion_code")) or {}
         out[b] = {"name": m.get("name"), "phone": web.get(b, {}).get("phone_e164") or m.get("phone_e164"),
-                  "website": m.get("website"), "region": area.get("region_name"), "subregion": area.get("area_name")}
+                  "website": m.get("website"), "region": area.get("region_name"), "subregion": area.get("area_name"),
+                  "enriched_at": facts.get(b, {}).get("enriched_at"), "score": facts.get(b, {}).get("score")}
     return out
 
 

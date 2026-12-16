@@ -95,7 +95,7 @@ def new_requests(store) -> list[dict]:
         if rid:
             taken.add(str(rid))
     rows = [r for r in store.select("biz_run_request") if str(r["request_id"]) not in taken]
-    return sorted(rows, key=lambda r: r["inserted_at"])
+    return sorted(rows, key=lambda r: r["requested_at"])
 
 
 def to_continue(store) -> list[dict]:

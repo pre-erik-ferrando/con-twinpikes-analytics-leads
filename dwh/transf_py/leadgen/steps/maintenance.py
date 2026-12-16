@@ -160,10 +160,25 @@ def approve_rest(store, capture_batch_id: str, by: str, visible: list[int] | Non
     cards = lead_cards(store, batch["country"], batch["profile"], ids)
     store.insert("biz_lead_validation", [{
         "business_id": b, **cards[b], "profile": batch["profile"], "country": batch["country"], "run_id": batch["run_id"],
-        "capture_batch_id": capture_batch_id, "captured_at": _second(batch["inserted_at"]), "decision": "ACCEPTED",
+        "capture_batch_id": capture_batch_id, "captured_at": _second(batch["captured_at"]), "decision": "ACCEPTED",
         "approval_scope": "REST_OF_BATCH" if visible is None else "LEAD", "active_filter": active_filter,
         "reviewed_by": by} for b in ids])
     return len(ids)
+
+
+def record_validated(store, country: str, profile: str, run_id: str) -> int:
+    """lead_validated_out: the date of every decision that changed since the last save (the client's, 16-12-2026).
+    Intelek edits the decision in place and leaves no date, so it is when Save Validation ran. A lead reopened
+    since is recorded as PENDING, so its next decision gets a new date. Returns the decisions dated."""
+    log = sorted(store.select("lead_validated_out"), key=lambda r: r["save_no"])
+    seen = {(r["validation_row"], r["business_id"]): r["decision"] for r in log}
+    save_no, now = (log[-1]["save_no"] if log else 0) + 1, store.now()
+    rows = [{"save_no": save_no, "validation_row": v["row"], "business_id": v["business_id"], "country": country, "profile": profile,
+             "decision": v["decision"], "validated_at": None if v["decision"] == "PENDING" else now, "run_id": run_id}
+            for v in current_validations(store, country, profile).values()
+            if v["decision"] != seen.get((v["row"], v["business_id"]), "PENDING")]
+    store.insert("lead_validated_out", rows)
+    return sum(1 for r in rows if r["decision"] != "PENDING")
 
 
 def reject(store, capture_batch_id: str, business_id: int, reason: str, by: str, customer_code: str | None = None,
@@ -180,7 +195,7 @@ def reject(store, capture_batch_id: str, business_id: int, reason: str, by: str,
     store.insert("biz_lead_validation", [{
         "business_id": business_id, **lead_cards(store, batch["country"], batch["profile"], [business_id])[business_id],
         "profile": batch["profile"], "country": batch["country"], "run_id": batch["run_id"],
-        "capture_batch_id": capture_batch_id, "captured_at": _second(batch["inserted_at"]), "decision": "EXCLUDED", "exclusion_reason": reason,
+        "capture_batch_id": capture_batch_id, "captured_at": _second(batch["captured_at"]), "decision": "EXCLUDED", "exclusion_reason": reason,
         "customer_code": customer_code, "subsidiary_code": subsidiary_code, "duplicate_of": duplicate_of,
         "comment": comment, "approval_scope": "LEAD", "reviewed_by": by}])
 
@@ -215,7 +230,7 @@ def reopen(store, capture_batch_id: str, business_id: int, by: str) -> None:
         raise ValueError("a Published lead cannot go back to To review (if its upload failed, confirm the "
                          "export FAILED first)")
     own = [r for r in store.select("biz_lead_validation", {"business_id": business_id, "profile": batch["profile"]})]
-    own_last = max(own, key=lambda r: (r["inserted_at"], r["reviewed_by"])) if own else {}
+    own_last = max(own, key=lambda r: (r["row_created_at"], r["reviewed_by"])) if own else {}
     if (own_last.get("decision") == "EXCLUDED" and own_last.get("exclusion_reason") == "DUPLICATE"
             and business_id in aliases(store)):
         store.insert("business_identity_out", [{"kind": "UNALIAS", "business_id": business_id,
@@ -230,7 +245,7 @@ def reopen(store, capture_batch_id: str, business_id: int, by: str) -> None:
     store.insert("biz_lead_validation", [{
         "business_id": business_id, **lead_cards(store, batch["country"], batch["profile"], [business_id])[business_id],
         "profile": batch["profile"], "country": batch["country"], "run_id": batch["run_id"],
-        "capture_batch_id": capture_batch_id, "captured_at": _second(batch["inserted_at"]), "decision": "PENDING", "approval_scope": "LEAD", "reviewed_by": by}])
+        "capture_batch_id": capture_batch_id, "captured_at": _second(batch["captured_at"]), "decision": "PENDING", "approval_scope": "LEAD", "reviewed_by": by}])
 
 
 # --------------------------------------------------------------------------- Salesforce status (DT.8.4)

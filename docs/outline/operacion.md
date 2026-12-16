@@ -33,7 +33,7 @@ lista). Necesita la VPN y el `.env`.
 3. **Enriquecimiento**: `enrich --capture-batch cb_… [--mode AUTO|BATCH|DIRECT] [--max-leads N] [--only-marked]`.
    - Desde Intelek, la tarea Enrich (`leadgen.enrich`, con `Credentials DWH` y la clave del modelo) enriquece
      los leads con `val_enrich = Yes` de cada país que tenga marcas; una ejecución por país. Al terminar, el motor
-     pone `Enriched` en los que analizó.
+     pone `Enriched` en los que analizó, con la fecha del análisis y la puntuación.
    - O bien: Sales Ops marca `val_enrich = Yes` en `biz_lead_validation` (la captación deja una fila
      PENDING por lead, con No, y con nombre, teléfono, web, región y subregión del lead para reconocerlo) y pide una ejecución `ENRICH` con país y perfil, sin tanda, en `biz_run_request`;
      `poll` la lanza y enriquece todos los marcados, de cualquier tanda (lo mismo que
@@ -49,7 +49,7 @@ lista). Necesita la VPN y el `.env`.
    - Una ejecución que se quedó a medias y no se va a retomar: `cancel RUN` (libera sus zonas y su
      tanda; avisa de los lotes que sigan en el proveedor, que se cancelan allí).
 4. **Validación** en Intelek (`lgn_v_validation_queue`) o por línea de comandos: `review`, `reject
-   --business-id N --reason KA_CHAIN`, y `approve-rest --capture-batch cb_…` para aprobar el resto (con `--no` solo cuenta los que aprobaría). En Intelek, la tarea Save Validation (`leadgen.save_validation`, solo `Credentials DWH`) aprueba el resto de todas las tandas a la vez: no pide tanda. Deja una ejecución VALIDATION por país (CLOSED, «approved N leads: …») en `lgn_v_run_summary`, aunque no apruebe nada.
+   --business-id N --reason KA_CHAIN`, y `approve-rest --capture-batch cb_…` para aprobar el resto (con `--no` solo cuenta los que aprobaría). En Intelek, la tarea Save Validation (`leadgen.save_validation`, solo `Credentials DWH`) aprueba el resto de todas las tandas a la vez: no pide tanda. Deja una ejecución VALIDATION por país (CLOSED, «approved N leads: …») en `lgn_v_run_summary`, aunque no apruebe nada. También pone fecha a cada decisión nueva, rechazos incluidos (`lgn_v_lead.dt_validated_at`): hasta que no se lanza, la fecha está vacía.
 5. **Exportación**: `export --capture-batch cb_… --out exports/` genera
    `<país>_salesforce_upload_<fecha>.xlsx` y sus leads pasan a Published. Se carga en el cockpit (o en
    Salesforce, cuando lo sustituya). Si la carga falla: `confirm-export exp_… --status FAILED`; los leads

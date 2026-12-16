@@ -17,7 +17,7 @@ SELECT
     multiIf(l.des_filter_decision = 'EXCLUDE', l.des_filter_value,
             l.des_customer_match = 'CUSTOMER', l.des_customer_match_reason,
             l.des_web_validation = 'NOT_VALID', l.des_why, NULL)                         AS des_reason,
-    l.dt_first_found_at
+    l.dt_first_captured_at
 FROM {{ ref('lgn_v_lead') }} AS l
 LEFT JOIN {{ ref('lgn_f_validation') }} AS v ON v.business_id = l.pk_business_id AND v.profile = l.pk_profile
 WHERE l.des_status IN ('Excluded by engine', 'Rejected')

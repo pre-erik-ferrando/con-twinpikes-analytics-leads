@@ -112,6 +112,41 @@ def test_full_flow_then_every_dbt_model_and_test(ch, tmp_path):
     assert src[huber] == "EXPORT" and all(src[b] == "LIVE" for b in _golden("AT") if b not in frozen)
 
 
+def test_the_three_dates_of_a_lead_and_its_score_in_the_validation_table(ch):
+    """lgn_v_lead: captured, enriched and validated at. biz_lead_validation: enriched at (text) and score, the same."""
+    from leadgen.state import current_validations
+    from leadgen.steps.maintenance import record_validated
+    q = ch.client.query
+    both = ("SELECT v.des_enriched_at, toString(toDateTime(l.dt_enriched_at)), v.val_score, l.val_score, "
+            "isNotNull(l.dt_captured_at) FROM fld_bizlgn.lgn_v_lead AS l INNER JOIN fld_bizlgn.biz_lead_validation AS v "
+            "ON toUInt64(v.pk_business_id) = l.pk_business_id AND v.pk_profile = l.pk_profile "
+            "WHERE isNotNull(l.dt_enriched_at)")
+    rows = q(both).result_rows
+    assert rows and all(a == b and s == t and c == 1 for a, b, s, t, c in rows) and any(r[2] for r in rows)
+    # values per row, NULL included, then back
+    have = [(r["row"], {"enriched_at": r["enriched_at"], "score": r["score"]}) for r in ch.select("biz_lead_validation")]
+    row, old = next((n, v) for n, v in have if v["score"] is not None)
+    other, old2 = next((n, v) for n, v in have if n != row)
+    ch.update_each("biz_lead_validation", {row: {"enriched_at": None, "score": None},
+                                           other: {"enriched_at": "2026-12-16 10:00:00", "score": 12.5}})
+    got = {r["row"]: (r["enriched_at"], r["score"]) for r in ch.select("biz_lead_validation")}
+    assert (got[row], got[other]) == ((None, None), ("2026-12-16 10:00:00", 12.5))
+    ch.update_each("biz_lead_validation", {row: old, other: old2})
+    # validated at: empty until the save, the save's date after it, empty again when reopened in place
+    v = next(v for v in current_validations(ch, "AT", "POOL_SPECIALIST").values() if v["decision"] == "ACCEPTED")
+    at = lambda: q("SELECT dt_validated_at FROM fld_bizlgn.lgn_v_lead WHERE pk_business_id = %(b)s "  # noqa: E731
+                   "AND pk_profile = 'POOL_SPECIALIST'", parameters={"b": v["business_id"]}).result_rows
+    assert at() == [(None,)]
+    assert record_validated(ch, "AT", "POOL_SPECIALIST", "r") >= 1
+    first = at()
+    assert first[0][0] is not None
+    assert record_validated(ch, "AT", "POOL_SPECIALIST", "r") == 0 and at() == first
+    ch.update("biz_lead_validation", v["row"], {"decision": "PENDING"})
+    assert at() == [(None,)]
+    ch.update("biz_lead_validation", v["row"], {"decision": "ACCEPTED"})
+    assert at() == first
+
+
 def _scores(ch, country: str) -> dict[int, tuple]:
     return {int(b): (round(float(t), 2), r, [float(x) for x in bd]) for b, t, r, bd in ch.client.query(
         "SELECT business_id, total, rating, breakdown FROM fld_bizlgn.lgn_f2_score WHERE country = %(c)s",

@@ -9,7 +9,11 @@ runs `all_ddl()` (CREATE ... IF NOT EXISTS, idempotent) before every run; dbt de
 
 Column names: the code uses LOGICAL names everywhere. Tables Intelek reads or writes (style_a=True)
 have PHYSICAL names in "style A" (DT.1.1.3): natural key -> pk_, text -> des_, money -> imp_, the rest
--> val_; inserted_at and updated_by unchanged. `physical()` derives them; store.py translates.
+-> val_; inserted_at and updated_by unchanged.
+The time a row was written is `inserted_at`, except where it is one of a lead's dates (Table.stamp): captured_at in
+capture_batch and capture_batch_lead, enriched_at in web_validation_out; requested_at in
+biz_run_request and biz_suppression_request; and row_created_at in biz_lead_validation,
+where it is none of them (Intelek edits the row later) but orders the decisions. `physical()` derives them; store.py translates.
 Every table Intelek edits starts with `row` (pk_row), its primary key: one number per row, max + 1 when the
 row is created (by Intelek, or by store.insert). Intelek modifies and deletes these rows in place, so a
 configuration record is one row: the engine changes it with store.update, never with a second row. The
@@ -31,6 +35,11 @@ LC = "LowCardinality(String)"
 # Annex A writes Nullable(LowCardinality(String)); ClickHouse only accepts the nesting the other way round.
 NLC = "LowCardinality(Nullable(String))"
 TS = "DateTime64(3)"
+
+
+STAMPS = {"capture_batch": "captured_at", "capture_batch_lead": "captured_at", "web_validation_out": "enriched_at",
+          "biz_lead_validation": "row_created_at", "biz_run_request": "requested_at",
+          "biz_suppression_request": "requested_at"}
 
 
 @dataclass(frozen=True)
@@ -60,6 +69,11 @@ class Table:
     @property
     def fqn(self) -> str:
         return f"{self.db}.{self.name}"
+
+    @property
+    def stamp(self) -> str | None:
+        """The column with the time the row was written, set by the server: what "latest row" goes by."""
+        return STAMPS.get(self.name, "inserted_at" if "inserted_at" in self.names else None)
 
     def col(self, name: str) -> Col:
         return next(c for c in self.columns if c.name == name)
@@ -196,7 +210,6 @@ CONFIG_TABLES: dict[str, Table] = {t.name: t for t in [
 ]}
 
 # --------------------------------------------------------------------------- written by Intelek
-_PART = "(ifNull(country, ''), toYYYYMM(inserted_at))"
 WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
     Table(DB["biz"], "biz_lead_validation", [
         ROW, C("business_id", "String", big_id=True),
@@ -204,13 +217,16 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         C("name"), C("phone"), C("website"), C("region"), C("subregion"),
         C("profile", LC, D.PROFILES), C("country", LC, D.COUNTRIES), C("run_id", "String"),
         C("capture_batch_id"), C("captured_at", "DateTime", default="now()"),  # when the batch was captured; to the second: Intelek drops ms
+        # copied by the engine too (read-only). enriched_at is text: empty until the analysis, and Intelek could not
+        # save edits with a Nullable date in this table. The score is the one of that moment; lgn_v_lead has the live one
+        C("enriched_at"), C("score", "Nullable(Float64)"),
         E("decision", D.VALIDATION_DECISIONS),
         C("exclusion_reason", NS, D.VALIDATION_REASONS), C("subsidiary_code"), C("customer_code"),
         Col("duplicate_of", NS, big_id=True, physical_name="val_duplicate_of"), C("comment"), C("approval_scope", NLC, D.APPROVAL_SCOPES),
         C("active_filter"), E("enrich", D.ENRICH_MARKS, default="'No'", physical_name="val_enrich"), C("reviewed_by", "String"),
-        C("inserted_at", TS, default="now64(3)")],
+        C("row_created_at", TS, default="now64(3)")],  # not the validation date: lgn_v_lead.dt_validated_at
         key=("business_id", "profile"), order_by=("row",), style_a=True,
-        comment="Sales Ops decision per lead; current = argMax by (inserted_at, reviewed_by)"),
+        comment="Sales Ops decision per lead; current = argMax by (row_created_at, reviewed_by)"),
     Table(DB["biz"], "biz_run_approval", [
         ROW, C("run_id", "String"), E("approval_type", D.APPROVAL_TYPES),
         C("approved_amount_usd", "Nullable(Decimal(10, 2))", money=True), C("comment"), C("approved_by", "String"),
@@ -219,14 +235,14 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         comment="Cost approval or stale customer extract approval"),
     Table(DB["biz"], "biz_suppression_request", [
         ROW, C("business_id", "Nullable(UInt64)"), C("place_id"), C("phone"), C("domain"), C("reason", "String"),
-        C("requested_by", "String"), C("inserted_at", TS, default="now64(3)")],
+        C("requested_by", "String"), C("requested_at", TS, default="now64(3)")],
         key=(), order_by=("row",), style_a=True, comment="Businesses that must not be shown again"),
     Table(DB["biz"], "biz_run_request", [
         ROW, C("request_id", "UUID", default="generateUUIDv4()"), E("run_type", D.REQUEST_RUN_TYPES),
         C("country", LC, D.COUNTRIES), PROFILE, C("search_terms", "Array(String)", default="[]"),
         C("area_ids", "Array(String)", default="[]"), C("max_places_per_search", "UInt16", default="0"),
         C("subdivide", "UInt8", default="0"), E("llm_mode", D.LLM_MODES), C("requested_by", "String"),
-        C("inserted_at", TS, default="now64(3)")],
+        C("requested_at", TS, default="now64(3)")],
         key=("request_id",), order_by=("row",), style_a=True,
         comment="Run requests from Intelek (DT.9.1, Annex A; + pk_row, + profile of DT.9.1): poll launches each once"),
 ]}
@@ -315,20 +331,21 @@ OPS_TABLES: dict[str, Table] = {t.name: t for t in [
                                        C("area_ids", "Array(String)", default="[]"),
                                        C("terms", "Array(String)", default="[]"), C("import_file_id"),
                                        C("snapshot_id", "String"), C("requested_by", "String"),
-                                       C("inserted_at", TS, default="now64(3)")],
+                                       C("captured_at", TS, default="now64(3)")],
           order_by=("capture_batch_id",), comment="One capture batch (review: 'lote de captación')"),
     Table(DB["ops"], "capture_batch_lead", [C("capture_batch_id", "String"), C("business_id", "UInt64"),
                                             C("country", LC), C("profile", LC, D.PROFILES), C("run_id", "String"),
-                                            C("inserted_at", TS, default="now64(3)")],
+                                            C("captured_at", TS, default="now64(3)")],
           order_by=("capture_batch_id", "business_id"), comment="A business belongs to one or more batches"),
 ]}
 
 # --------------------------------------------------------------------------- engine outputs (biz)
 def _out(name, cols, order_by, comment):
-    cols = [*cols, C("inserted_at", TS, default="now64(3)")]
+    stamp = STAMPS.get(name, "inserted_at")
+    cols = [*cols, C(stamp, TS, default="now64(3)")]
     has_country = any(c.name == "country" for c in cols)
     return Table(DB["biz"], name, cols, order_by=order_by, comment=comment,
-                 partition_by=_PART if has_country else None)
+                 partition_by=f"(ifNull(country, ''), toYYYYMM({stamp}))" if has_country else None)
 
 
 OUT_TABLES: dict[str, Table] = {t.name: t for t in [
@@ -397,6 +414,12 @@ OUT_TABLES: dict[str, Table] = {t.name: t for t in [
          "A lead in an export; Published from the export on, unless the export is FAILED. With its score frozen at the export (the "
          "live score, lgn_f2_score, follows the current configuration): total, Rating, breakdown in the "
          "cockpit's order and the bucket of each factor"),
+    Table(DB["biz"], "lead_validated_out", [C("save_no", "UInt32"), C("validation_row", "UInt32"), C("business_id", "UInt64"), C("country", LC),
+                                C("profile", LC, D.PROFILES), C("decision", LC, D.VALIDATION_DECISIONS),
+                                C("validated_at", f"Nullable({TS})"), C("run_id", "String")],
+          order_by=("country", "business_id"), comment=
+         "When save_validation saw each Sales Ops decision (Intelek edits biz_lead_validation in place, with no "
+         "date); one row per change of decision, the latest by save_no (one number per save). validated_at NULL: decided before 2026-12-16, date unknown"),
 ]}
 
 ALL_TABLES: dict[str, Table] = {**CONFIG_TABLES, **WRITEBACK_TABLES, **LANDING_TABLES, **OPS_TABLES, **OUT_TABLES}
@@ -430,12 +453,13 @@ def current_view_sql(t: Table) -> str:
     # Columns qualified with `src.`: an alias equal to a column name inside an aggregate
     # (argMax(x, …) AS x) is a cyclic alias for ClickHouse.
     by = "updated_by" if "updated_by" in t.names else next(c for c in t.names if c.endswith("_by"))
-    order = f"(src.inserted_at, src.{t.physical(by)})"
+    stamp = t.physical(t.stamp)
+    order = f"(src.{stamp}, src.{t.physical(by)})"
     others = [f"    argMax(src.{t.physical(c)}, {order}) AS {t.physical(c)}" for c in t.names
-              if c not in ("row", "inserted_at")]
+              if c not in ("row", t.stamp)]
     return (f"CREATE OR REPLACE VIEW {t.db}.{t.name}_current AS\nSELECT\n    src.pk_row AS pk_row,\n"
             + ",\n".join(others)
-            + ",\n    max(src.inserted_at) AS inserted_at\n"
+            + f",\n    max(src.{stamp}) AS {stamp}\n"
             f"FROM {t.fqn} AS src\nGROUP BY src.pk_row"
             + (f"\nHAVING {t.physical('active')} = 1" if "active" in t.names else ""))
 

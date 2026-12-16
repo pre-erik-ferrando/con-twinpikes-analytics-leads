@@ -245,7 +245,7 @@ def ref_exclusions(store) -> list[dict]:
             if v["decision"] == "EXCLUDED":
                 out.append({"business_id": bid, "country": country, "scope": "ALL", "profile": v.get("profile"),
                             "origin": "HUMAN", "reason": v.get("exclusion_reason") or "NOT_VALID",
-                            "source_ref": f"validation:{v['inserted_at']}", "excluded_at": v["inserted_at"]})
+                            "source_ref": f"validation:{v['row_created_at']}", "excluded_at": v["row_created_at"]})
     discarded: dict[int, dict] = {}
     for r in sorted(ref_sf_status(store), key=lambda r: r["status_month"]):
         if r["status"] == "DISCARDED":

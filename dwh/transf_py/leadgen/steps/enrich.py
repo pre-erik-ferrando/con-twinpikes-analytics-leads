@@ -582,11 +582,16 @@ def _collect(ctx, cfg, provider, reused: list[int], direct: list[int] = ()) -> t
 
 def _mark_enriched(ctx, business_ids: set[int]) -> None:
     """val_enrich = Enriched on the current biz_lead_validation row of every lead the run analysed or reused (the
-    client's, 15-12-2026): Sales Ops sees in Intelek which marks are done. One mutation for all of them."""
+    client's, 15-12-2026), with when it was analysed and its score (16-12-2026): Sales Ops sees in Intelek which
+    marks are done."""
     vals = current_validations(ctx.store, ctx.country, ctx.profile)
     rows = sorted({vals[b]["row"] for b in business_ids if b in vals and vals[b].get("enrich") != "Enriched"})
     if rows:
         ctx.store.update("biz_lead_validation", rows, {"enrich": "Enriched"})
+    have = {b: vals[b]["row"] for b in business_ids if b in vals}
+    facts = ctx.store.lead_facts(ctx.country, ctx.profile, set(have))
+    ctx.store.update_each("biz_lead_validation", {have[b]: {"enriched_at": f["enriched_at"], "score": f["score"]}
+                                                  for b, f in facts.items()})
 
 
 def _main_requests(store, run_id: str) -> dict[tuple, dict]:

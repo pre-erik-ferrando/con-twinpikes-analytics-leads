@@ -19,8 +19,8 @@ WITH leads AS (
         coalesce(al.surviving_id, cbl.business_id)        AS business_id,
         cbl.profile                                       AS profile,
         any(cbl.country)                                  AS country,
-        min(cbl.inserted_at)                              AS first_found_at,
-        argMax(cbl.capture_batch_id, cbl.inserted_at)     AS capture_batch_id
+        min(cbl.captured_at)                              AS first_captured_at,
+        argMax(cbl.capture_batch_id, cbl.captured_at)     AS capture_batch_id
     FROM {{ source('ops', 'capture_batch_lead') }} AS cbl
     LEFT JOIN {{ ref('lgn_d_business_alias') }} AS al ON al.old_id = cbl.business_id
     GROUP BY coalesce(al.surviving_id, cbl.business_id), cbl.profile
@@ -118,9 +118,17 @@ SELECT
     sf.status_month                                                   AS des_sf_status_month,
     -- appearances
     l.capture_batch_id                                                AS des_capture_batch_id,
-    l.first_found_at                                                  AS dt_first_found_at,
+    -- captured: the batch above; enriched: the latest website analysis; validated: when Save Validation saw the
+    -- current decision (lgn_f_validation)
+    cb.captured_at                                                    AS dt_captured_at,
+    e.enriched_at                                                     AS dt_enriched_at,
+    v.validated_at                                                    AS dt_validated_at,
+    l.first_captured_at                                               AS dt_first_captured_at,
     b.last_seen_at                                                    AS dt_last_seen_at
 FROM leads AS l
+LEFT JOIN (SELECT c.capture_batch_id AS capture_batch_id, min(c.captured_at) AS captured_at
+           FROM {{ source('ops', 'capture_batch') }} AS c GROUP BY c.capture_batch_id) AS cb
+       ON cb.capture_batch_id = l.capture_batch_id
 LEFT JOIN {{ ref('lgn_d_business') }} AS b ON b.business_id = l.business_id
 LEFT JOIN {{ ref('lgn_d_enrichment') }} AS e ON e.business_id = l.business_id AND e.profile = l.profile
 LEFT JOIN {{ ref('lgn_f_score') }} AS s ON s.business_id = l.business_id AND s.profile = l.profile

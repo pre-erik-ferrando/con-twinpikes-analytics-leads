@@ -225,7 +225,7 @@ sources:
           - name: import_file_id
           - name: snapshot_id
           - name: requested_by
-          - name: inserted_at
+          - name: captured_at
       - name: capture_batch_lead
         description: "A business belongs to one or more batches"
         columns:
@@ -234,7 +234,7 @@ sources:
           - name: country
           - name: profile
           - name: run_id
-          - name: inserted_at
+          - name: captured_at
   - name: engine
     schema: fld_bizlgn
     tables:
@@ -376,7 +376,7 @@ sources:
           - name: n_unsupported_claims
           - name: is_indirect_customer
           - name: final_domain
-          - name: inserted_at
+          - name: enriched_at
       - name: export_lead_out
         description: "A lead in an export; Published from the export on, unless the export is FAILED. With its score frozen at the export (the live score, lgn_f2_score, follows the current configuration): total, Rating, breakdown in the cockpit's order and the bucket of each factor"
         columns:
@@ -393,6 +393,17 @@ sources:
           - name: breakdown
           - name: buckets_json
           - name: inserted_at
+      - name: lead_validated_out
+        description: "When save_validation saw each Sales Ops decision (Intelek edits biz_lead_validation in place, with no date); one row per change of decision, the latest by save_no (one number per save). validated_at NULL: decided before 2026-12-16, date unknown"
+        columns:
+          - name: save_no
+          - name: validation_row
+          - name: business_id
+          - name: country
+          - name: profile
+          - name: decision
+          - name: validated_at
+          - name: run_id
   - name: writeback
     schema: fld_bizlgn
     tables:
@@ -689,7 +700,7 @@ sources:
           - name: updated_by
           - name: inserted_at
       - name: biz_lead_validation
-        description: "Sales Ops decision per lead; current = argMax by (inserted_at, reviewed_by)"
+        description: "Sales Ops decision per lead; current = argMax by (row_created_at, reviewed_by)"
         columns:
           - name: pk_row
           - name: pk_business_id
@@ -703,6 +714,8 @@ sources:
           - name: des_run_id
           - name: des_capture_batch_id
           - name: dt_captured_at
+          - name: des_enriched_at
+          - name: val_score
           - name: des_decision
           - name: des_exclusion_reason
           - name: des_subsidiary_code
@@ -713,7 +726,7 @@ sources:
           - name: des_active_filter
           - name: val_enrich
           - name: des_reviewed_by
-          - name: inserted_at
+          - name: dt_row_created_at
       - name: biz_run_approval
         description: "Cost approval or stale customer extract approval"
         columns:
@@ -734,7 +747,7 @@ sources:
           - name: des_domain
           - name: des_reason
           - name: des_requested_by
-          - name: inserted_at
+          - name: dt_requested_at
       - name: biz_run_request
         description: "Run requests from Intelek (DT.9.1, Annex A; + pk_row, + profile of DT.9.1): poll launches each once"
         columns:
@@ -749,4 +762,4 @@ sources:
           - name: val_subdivide
           - name: des_llm_mode
           - name: des_requested_by
-          - name: inserted_at
+          - name: dt_requested_at

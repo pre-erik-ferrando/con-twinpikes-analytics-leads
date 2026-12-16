@@ -6,15 +6,15 @@
 -- The latest capture batch that searched the subregion (any profile), so Sales Ops sees which ones to run again:
 -- a Google Maps search batch covers a subregion if it was asked for it or for its region (area_ids).
 WITH covered AS (
-    SELECT s.area_id AS area_id, cb.capture_batch_id AS capture_batch_id, cb.inserted_at AS inserted_at
+    SELECT s.area_id AS area_id, cb.capture_batch_id AS capture_batch_id, cb.captured_at AS captured_at
     FROM {{ ref('lgn_a_search_area') }} AS s
     INNER JOIN {{ source('ops', 'capture_batch') }} AS cb ON cb.country = s.country
     WHERE s.level = 'SUBREGION' AND cb.source = 'SEARCH'
       AND (has(cb.area_ids, s.area_id) OR has(cb.area_ids, ifNull(s.parent_area_id, '')))
 ),
 latest AS (
-    SELECT c.area_id AS area_id, argMax(c.capture_batch_id, c.inserted_at) AS capture_batch_id,
-           max(c.inserted_at) AS captured_at
+    SELECT c.area_id AS area_id, argMax(c.capture_batch_id, c.captured_at) AS capture_batch_id,
+           max(c.captured_at) AS captured_at
     FROM covered AS c
     GROUP BY c.area_id
 )

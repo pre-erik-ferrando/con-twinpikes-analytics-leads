@@ -23,10 +23,12 @@ from . import domain as D
 class Store(Protocol):
     def insert(self, table: str, rows: list[dict]) -> None: ...
     def update(self, table: str, row: int | list[int], values: dict) -> None: ...
+    def update_each(self, table: str, values: dict[int, dict]) -> None: ...
     def select(self, table: str, where: dict | None = None, columns: list[str] | None = None) -> list[dict]: ...
     def hash64(self, values: list[str]) -> dict[str, int]: ...
     def now(self) -> datetime: ...
     def lead_scores(self, country: str, profile: str | None, business_ids: Iterable[int] | None = None) -> dict[int, dict]: ...
+    def lead_facts(self, country: str, profile: str | None, business_ids: Iterable[int]) -> dict[int, dict]: ...
     def filter_decisions(self, country: str, profile: str | None, business_ids: Iterable[int] | None = None,
                          any_profile: bool = False) -> dict[tuple[int, str | None], dict]: ...
     def missing_views(self, names: Iterable[str]) -> list[str]: ...
@@ -36,7 +38,7 @@ class Store(Protocol):
 # The dbt views the engine reads (built with `python leadgen.py dbt`): every rule that SQL can decide is
 # computed there once (filter, score, exclusions, Salesforce statuses), and the engine reads the result.
 VIEW_LAYER = {"lgn_f_rule_evaluation": "biz", "lgn_f2_score": "biz", "lgn_f2_score_component": "biz",
-              "lgn_f_exclusion": "biz", "lgn_d_sf_status": "crp", "lgn_d_sf_status_row": "crp"}
+              "lgn_f_score": "biz", "lgn_d_enrichment": "crp", "lgn_f_exclusion": "biz", "lgn_d_sf_status": "crp", "lgn_d_sf_status_row": "crp"}
 ENGINE_VIEWS = tuple(VIEW_LAYER)
 FILTER_COLUMNS = ("business_id", "profile", "decision", "stage", "rule", "trigger_value", "is_closed_temporarily")
 
@@ -82,10 +84,10 @@ def _number_rows(table: ddl.Table, rows: list[dict], last: int) -> list[dict]:
 
 
 def _update_values(table: ddl.Table, row: int, values: dict) -> dict:
-    """The columns an update may change: not pk_row (the sorting key), not inserted_at."""
+    """The columns an update may change: not pk_row (the sorting key), not when it was written."""
     if "row" not in table.names:
         raise ValueError(f"{table.name} has no pk_row: it is insert-only")
-    bad = set(values) & {"row", "inserted_at"} or set(values) - set(table.names)
+    bad = set(values) & {"row", table.stamp} or set(values) - set(table.names)
     if bad:
         raise KeyError(f"{table.name}: cannot update {sorted(bad)}")
     ddl.validate_domains({table.name: [values]})
@@ -130,7 +132,7 @@ def _default_value(sql_default: str):
 
 
 class MemoryStore:
-    """In-memory Store for tests: inserted_at increases by 1 ms per insert call."""
+    """In-memory Store for tests: the time a row is written (Table.stamp) increases by 1 ms per insert call."""
 
     def __init__(self, start: datetime | None = None):
         self.tables: dict[str, list[dict]] = {}
@@ -151,15 +153,15 @@ class MemoryStore:
         if not rows:
             return
         t = ddl.ALL_TABLES[table]
-        have = sorted(self.tables.get(table, []), key=lambda r: r.get("inserted_at") or 0)
+        have = sorted(self.tables.get(table, []), key=lambda r: r.get(t.stamp) or 0)
         last = max((r.get("row") or 0 for r in have), default=0)
         prepared = _prepare(t, _number_rows(t, rows, last))
         stamp = self._stamp()
         for r in prepared:
-            if "inserted_at" in t.names and r.get("inserted_at") is None:
-                r["inserted_at"] = stamp
+            if t.stamp and r.get(t.stamp) is None:
+                r[t.stamp] = stamp
             for c in t.columns:          # what the server's DEFAULT gives to a column left out
-                if r.get(c.name) is None and c.default is not None and c.name not in ("inserted_at", "loaded_at"):
+                if r.get(c.name) is None and c.default is not None and c.name not in (t.stamp, "loaded_at"):
                     r[c.name] = _default_value(c.default)
             if t.db == ddl.DB["landing"]:
                 r = {k: (v if k == "loaded_at" else _stringify(v)) for k, v in r.items()}
@@ -175,6 +177,11 @@ class MemoryStore:
             raise KeyError(f"{table}: no row with pk_row {row}")
         for r in hits:
             r.update(values)
+
+    def update_each(self, table: str, values: dict[int, dict]) -> None:
+        """`update` with different values per row: {pk_row: {column: value}}."""
+        for row, v in values.items():
+            self.update(table, row, v)
 
     def select(self, table: str, where: dict | None = None, columns: list[str] | None = None) -> list[dict]:
         rows = self.tables.get(table, [])
@@ -201,6 +208,16 @@ class MemoryStore:
         """No SQL engine here, so no score: it is computed by the dbt view lgn_f2_score and tested on
         ClickHouse (tests_db). The in-memory flow runs without scores."""
         return {}
+
+    def lead_facts(self, country, profile, business_ids) -> dict[int, dict]:
+        """Without scores here (lead_scores); enriched_at from the latest analysis, as lgn_d_enrichment."""
+        out = {}
+        for r in self.select("web_validation_out", {"country": country, "profile": profile,
+                                                    "business_id": list(business_ids)}):
+            at = r["enriched_at"].strftime("%Y-%m-%d %H:%M:%S")
+            old = out.get(r["business_id"], {}).get("enriched_at") or ""
+            out[r["business_id"]] = {"enriched_at": max(at, old), "score": None}
+        return out
 
     def filter_decisions(self, country, profile, business_ids=None, any_profile=False):
         """No SQL engine here: the filter is the dbt view lgn_f_rule_evaluation. The tests use a store
@@ -270,6 +287,27 @@ class ClickHouseStore:
         self.client.command(f"ALTER TABLE {t.fqn} UPDATE {sets} WHERE pk_row IN %(rows)s",
                             parameters={**params, "rows": rows}, settings={"mutations_sync": 2})
 
+    def update_each(self, table: str, values: dict[int, dict]) -> None:
+        """`update` with different values per row, {pk_row: {column: value}}, in one mutation per 1,000 rows. Every
+        row gives the same columns, all Nullable."""
+        t = ddl.ALL_TABLES[table]
+        items = sorted(values.items())
+        for i in range(0, len(items), 1000):
+            part = items[i:i + 1000]
+            cols = list(part[0][1])
+            for row, v in part:
+                _update_values(t, row, v)
+            if any("Nullable(" not in t.col(c).type for c in cols) or any(list(v) != cols for _, v in part):
+                raise ValueError(f"{table}: update_each takes the same Nullable columns for every row")
+            params = {"rows": [int(row) for row, _ in part]}
+            sets = []
+            for n, c in enumerate(cols):
+                params[f"v{n}"] = ["" if v[c] is None else str(_to_physical(t, c, v[c])) for _, v in part]
+                sets.append(f"{t.physical(c)} = CAST(nullIf(transform(pk_row, %(rows)s, %(v{n})s, ''), '') "
+                            f"AS {t.col(c).type})")
+            self.client.command(f"ALTER TABLE {t.fqn} UPDATE {', '.join(sets)} WHERE pk_row IN %(rows)s",
+                                parameters=params, settings={"mutations_sync": 2})
+
     def select(self, table: str, where: dict | None = None, columns: list[str] | None = None) -> list[dict]:
         t = ddl.ALL_TABLES[table]
         cols = columns or t.names
@@ -314,6 +352,20 @@ class ClickHouseStore:
             if int(b) in out:
                 out[int(b)]["buckets"][f] = bk
         return out
+
+    def lead_facts(self, country, profile, business_ids) -> dict[int, dict]:
+        """business_id -> enriched_at (text, to the second, in the server's time zone) and score, as lgn_v_lead
+        shows them, for the leads with a website analysis."""
+        ids = [int(b) for b in business_ids]
+        if not ids:
+            return {}
+        rows = self.client.query(
+            f"SELECT e.business_id, toString(toDateTime(e.enriched_at)), s.total "
+            f"FROM {ddl.DB['crp']}.lgn_d_enrichment AS e LEFT JOIN {ddl.DB['biz']}.lgn_f_score AS s "
+            "ON s.business_id = e.business_id AND s.profile = e.profile "
+            "WHERE e.country = %(c)s AND e.profile = %(p)s AND e.business_id IN %(ids)s",
+            parameters={"c": country, "p": profile, "ids": ids}, settings={"join_use_nulls": 1}).result_rows
+        return {int(b): {"enriched_at": at, "score": None if t is None else float(t)} for b, at, t in rows}
 
     def filter_decisions(self, country, profile, business_ids=None, any_profile=False):
         """(business_id, profile) -> the current decision of the relevance filter (lgn_f_rule_evaluation:

@@ -12,11 +12,11 @@ SELECT
 FROM (
     SELECT
         v.business_id                                                              AS business_id,
-        argMax(v.country, (v.reviewed_at, v.reviewed_by))                          AS country,
-        argMax(v.profile, (v.reviewed_at, v.reviewed_by))                          AS profile,
-        argMax(v.decision, (v.reviewed_at, v.reviewed_by))                         AS decision,
-        ifNull(argMax(v.exclusion_reason, (v.reviewed_at, v.reviewed_by)), 'NOT_VALID') AS reason,
-        max(v.reviewed_at)                                                         AS excluded_at
+        argMax(v.country, (v.row_created_at, v.reviewed_by))                          AS country,
+        argMax(v.profile, (v.row_created_at, v.reviewed_by))                          AS profile,
+        argMax(v.decision, (v.row_created_at, v.reviewed_by))                         AS decision,
+        ifNull(argMax(v.exclusion_reason, (v.row_created_at, v.reviewed_by)), 'NOT_VALID') AS reason,
+        max(v.row_created_at)                                                         AS excluded_at
     FROM {{ ref('lgn_f_validation') }} AS v
     GROUP BY v.business_id
 ) AS h

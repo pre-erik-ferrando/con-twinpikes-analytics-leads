@@ -40,7 +40,7 @@ Runs that call Apify or the model cost money and write to the shared DB: the use
 - Insert-only, except the tables Intelek edits (biz_cfg_* and the writeback tables): Intelek modifies and
   deletes their rows in place, so one pk_row is one row and the engine changes a config record with
   `store.update`, never with a second row. A natural key with several rows resolves to argMax by
-  (inserted_at, updated_by). Engine tables: no UPDATE, no DELETE, no FINAL.
+  (inserted_at, updated_by); tables that hold a lead's dates name that column after them (ddl.STAMPS). Engine tables: no UPDATE, no DELETE, no FINAL.
 - Never invent a parameter: business values are biz_cfg_* rows (seeds or TWP's Excel), marked [PROPUESTA]
   when ours. A new table or column starts in `ddl.py`, then regenerate `_sources.yml`.
 - Logical names in code; style A physical names (pk_/des_/imp_/val_) only in tables Intelek reads or writes,

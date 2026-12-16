@@ -82,7 +82,7 @@ def test_full_flow(store, tmp_path):
     assert vals[huber["business_id"]]["approval_scope"] == "REST_OF_BATCH"
     assert (vals[huber["business_id"]]["name"], vals[mayr["business_id"]]["name"]) == ("Poolbau Huber", "Mayr Bau")
     assert vals[huber["business_id"]]["captured_at"] == \
-        store.select("capture_batch", {"capture_batch_id": batch})[0]["inserted_at"].replace(microsecond=0)
+        store.select("capture_batch", {"capture_batch_id": batch})[0]["captured_at"].replace(microsecond=0)
 
     xctx, xs = run_export(store, batch, "sales.ops", tmp_path / "exports")
     assert xs["exported"] == 1 and Path(xs["file"]).exists()
@@ -832,7 +832,7 @@ class FakeChecker:
 
 
 def _web(store):
-    return {r["business_id"]: r for r in latest(store.select("web_validation_out"), ("business_id",)).values()}
+    return {r["business_id"]: r for r in latest(store.select("web_validation_out"), ("business_id",), by="enriched_at").values()}
 
 
 def test_second_check_turns_a_no_into_not_valid_and_keeps_a_yes(store, tmp_path):
@@ -990,7 +990,7 @@ def test_an_enrich_request_enriches_only_the_leads_marked_in_intelek(store):
     rows = store.select("biz_lead_validation", {"capture_batch_id": ctx.capture_batch_id})
     assert len(rows) == cap["pending_enrichment"] >= 2
     assert {(r["decision"], r["enrich"]) for r in rows} == {("PENDING", "No")}
-    captured = store.select("capture_batch", {"capture_batch_id": ctx.capture_batch_id})[0]["inserted_at"]
+    captured = store.select("capture_batch", {"capture_batch_id": ctx.capture_batch_id})[0]["captured_at"]
     assert {r["captured_at"] for r in rows} == {captured.replace(microsecond=0)}                          # the batch's date
     # what Sales Ops needs to recognise the lead, as lgn_v_lead shows it (the client's, 15-12-2026)
     assert ("Poolbau Huber", "+43662123456", "https://poolbau-huber.at", "Salzburg", "Salzburg(Stadt)") in \
@@ -1023,6 +1023,8 @@ def test_an_enrich_request_enriches_only_the_leads_marked_in_intelek(store):
     marks = {r["business_id"]: r["enrich"] for r in current_validations(store, "AT", "POOL_SPECIALIST").values()}
     assert marks[marked["business_id"]] == "Enriched" and "Enriched" not in \
         {m for b, m in marks.items() if b != marked["business_id"]}
+    dates = {b: r["enriched_at"] for b, r in current_validations(store, "AT", "POOL_SPECIALIST").items()}
+    assert {b for b, at in dates.items() if at} == {marked["business_id"]}         # when it was analysed
     assert select_leads(ectx, ectx.config(), marked_only) == ([], [])             # done: nothing marked Yes
 
 
@@ -1079,6 +1081,24 @@ def test_save_validation_approves_the_pending_leads_of_every_batch(store, monkey
     assert cli.save_validation(by="ops") == {"approved": 2, "by_batch": {"cb_1": 2}} and seen == ["cb_1", "cb_2"]
     run = latest(store.select("pipeline_run", {"run_type": "VALIDATION"}), ("run_id",))        # its trace
     assert [(r["state"], r["message"]) for r in run.values()] == [("CLOSED", 'approved 2 leads: {"cb_1": 2}')]
+
+
+def test_each_decision_gets_the_date_of_the_save_that_saw_it(store):
+    """Intelek edits the decision in place, with no date: Save Validation dates each new or changed one, once."""
+    ctx, _ = _capture(store, ITEMS)
+    a, b = store.select("biz_lead_validation", {"capture_batch_id": ctx.capture_batch_id})[:2]
+    save = lambda: maintenance.record_validated(store, "AT", "POOL_SPECIALIST", "r")                 # noqa: E731
+    log = lambda: [(r["decision"], r["validated_at"] is not None) for r in                           # noqa: E731
+                   store.select("lead_validated_out", {"business_id": a["business_id"]})]
+    assert save() == 0 and log() == []                                            # all PENDING
+    store.update("biz_lead_validation", a["row"], {"decision": "EXCLUDED", "exclusion_reason": "NOT_VALID"})
+    assert save() == 1 and save() == 0
+    store.update("biz_lead_validation", b["row"], {"decision": "ACCEPTED"})
+    assert save() == 1 and log() == [("EXCLUDED", True)]                          # the first keeps its date
+    store.update("biz_lead_validation", a["row"], {"decision": "PENDING"})        # reopened, then decided again
+    assert save() == 0
+    store.update("biz_lead_validation", a["row"], {"decision": "EXCLUDED"})
+    assert save() == 1 and log() == [("EXCLUDED", True), ("PENDING", False), ("EXCLUDED", True)]
 
 
 def test_cancelling_a_complete_run_cancels_its_steps(store):
