@@ -52,6 +52,21 @@ Ajustes del filtro enviados el 24-11:
   «Subregion → sales rep» del Excel v4 lo asigna por subregión, y así está hecho (manda el Excel, DF.14). ¿Se
   quita `sales_area` del Word, o hay áreas comerciales que agrupan subregiones?
 
+- **Quitar las vistas `_current` (10-12).** DT.1 y DT.2.1 piden una vista `biz_<nombre>_current` por tabla
+  editable, para leer la última versión de cada clave (tablas de solo inserción). Desde que Intelek edita y borra
+  las filas en su sitio, cada `pk_row` es una fila: en las 5 tablas de escritura la vista devuelve lo mismo que la
+  tabla, y en las 23 `biz_cfg_*` solo oculta las filas con `active = 0`, que la pantalla de edición necesita ver
+  para reactivarlas. Proponemos quitar las 28 vistas e Intelek lee y edita la tabla. ¿Les vale?
+
+- **Captación y enriquecimiento por separado (16-12).** La parte funcional los describe como dos pasos que lanza
+  Sales Ops; la técnica (DT.9) los junta en una ejecución COMPLETE. Desde el 16-12 la captación se para antes de
+  enriquecer, Sales Ops excluye los leads que no quiere y marca qué tandas se enriquecen. ¿Se corrige DT.9?
+- **Guardar la validación aprueba lo no revisado (16-12).** Como pide DT.8, guardar aprueba los leads que siguen «To
+  review», y ahora lo hace en todas las tandas a la vez: un lead enriquecido que nadie ha mirado queda aprobado.
+  ¿Les vale, o se aprueba tanda a tanda?
+- **Coste y tiempo estimados por lead (16-12).** Sales Ops ve 0,04 USD y 35 segundos por lead con web propia (0 sin
+  ella), medias de las ejecuciones hasta el 16-12. Son valores nuestros, en la configuración. ¿Les valen?
+
 ## Por enviar (opcional)
 
 - **Dirección de Max und Michi.** Cliente 500113022 de Alemania: el extracto dice Ulmenstraße 1, 83101

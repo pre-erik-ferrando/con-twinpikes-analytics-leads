@@ -109,8 +109,8 @@ Código: [steps/enrich.py](../dwh/transf_py/leadgen/steps/enrich.py). Es el paso
 4. **Consulta al modelo** ([prompt.py](../dwh/transf_py/leadgen/prompt.py),
    [llm.py](../dwh/transf_py/leadgen/llm.py)):
    - **El prompt.** El prompt de sistema es el texto de la definición (igual en la v3.2 y la v3.3) del especialista de piscinas DACH,
-     salvo un cambio pedido por TWP: quien solo repara piscinas, equipos o robots, o solo hace cubiertas o
-     cerramientos, no es lead ([decisiones.md](outline/decisiones.md)). El modelo debe responder con un esquema JSON estricto que incluye:
+     salvo un cambio pedido por TWP: quien solo vende, fabrica o instala cubiertas, cerramientos o techos de piscina no
+     es lead. Quien repara piscinas sí lo es (TWP, 30-11-2026); reparar solo robots es WEAK_UNVERIFIED ([decisiones.md](outline/decisiones.md)). El modelo debe responder con un esquema JSON estricto que incluye:
      - validación: VALID / NOT_VALID / REVIEW;
      - tipo de empresa;
      - enriquecimiento: contacto, email, IVA…;
