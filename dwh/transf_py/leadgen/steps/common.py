@@ -10,7 +10,8 @@ from ..geo import AdminArea, AreaIndex, polygons_from_geojson
 from ..matching import CustomerIndex, LeadFacts, MatchConfig, MatchResult, match, resolve_priority
 from ..normalize import email_domain, name_keys, normalize_postal_code, normalize_text, registrable_domain
 from ..identity import resolve_alias
-from ..state import BusinessView, RunContext, aliases, business_views, customer_index, latest
+from ..state import BusinessView, RunContext, aliases, business_views, customer_index, is_suppressed, latest, \
+    permanent_exclusions, suppressed
 
 
 # --------------------------------------------------------------------------- geography
@@ -166,6 +167,11 @@ def enrich_estimates(cfg, website: str | None) -> dict:
             "estimated_seconds": cfg.param("enrich_seconds_per_lead")}
 
 
+def place_text(country: str, region: str | None, subregion: str | None) -> str | None:
+    """"AT - Salzburg - Hallein", as lgn_v_run_lead; None without a region or subregion."""
+    return f"{country} - {region} - {subregion}" if region and subregion else None
+
+
 def lead_cards(store, country: str, profile: str | None, business_ids) -> dict[int, dict]:
     """business_id -> name, phone, website, region, subregion (and the three places in one), enriched_at and score as lgn_v_lead shows them, and the
     estimated cost and time of enriching it
@@ -183,13 +189,37 @@ def lead_cards(store, country: str, profile: str | None, business_ids) -> dict[i
     for b in ids:
         m = views[b].master if b in views else {}
         area = areas.get(m.get("subregion_code")) or {}
-        place = (country, area.get("region_name"), area.get("area_name"))
         out[b] = {"name": m.get("name"), "phone": web.get(b, {}).get("phone_e164") or m.get("phone_e164"),
                   "website": m.get("website"), "region": area.get("region_name"), "subregion": area.get("area_name"),
-                  "country_region_subregion": " - ".join(place) if all(place) else None,    # as lgn_v_run_lead
+                  "country_region_subregion": place_text(country, area.get("region_name"), area.get("area_name")),
                   "enriched_at": facts.get(b, {}).get("enriched_at"), "score": facts.get(b, {}).get("score"), **enrich_estimates(cfg, m.get("website"))}
     return out
 
 
 def capture_batch_leads(store, capture_batch_id: str) -> set[int]:
     return {r["business_id"] for r in store.select("capture_batch_lead", {"capture_batch_id": capture_batch_id})}
+
+
+def enrichable(store, country: str, profile: str | None, leads: set[int]) -> list[int]:
+    """Of these leads, the ones an enrichment takes: included by the filter, not a customer after the first match, not
+    excluded by Sales Ops (or Salesforce) nor suppressed. Analysed already or not."""
+    included = {b for b, r in latest_filter(store, country, profile, leads).items() if r["decision"] == "INCLUDE"}
+    matches = deciding_matches(store, country, included)
+    excl = permanent_exclusions(store, country, profile)
+    sup = suppressed(store)
+    views = business_views(store, country, included)
+    return sorted(b for b in included if not is_customer(matches.get(b)) and b not in excl
+                  and b in views and not is_suppressed(views[b], sup))
+
+
+def batch_leads(store, country: str, profile: str | None, only_marked: bool = False) -> dict[int, tuple[dict, set[int]]]:
+    """pk_row -> (row of biz_capture_batch, its leads), for the batches of country and profile not Enriched yet or, with
+    only_marked, those Sales Ops marked enrich = Yes. An absorbed business counts as the one that stays."""
+    al = aliases(store)
+    rows = [r for r in store.select("biz_capture_batch", {"country": country, "profile": profile})
+            if r["enrich"] == "Yes" or (not only_marked and r["enrich"] != "Enriched")]
+    leads: dict[str, set[int]] = {}
+    if rows:
+        for r in store.select("capture_batch_lead", {"capture_batch_id": sorted({r["capture_batch_id"] for r in rows})}):
+            leads.setdefault(r["capture_batch_id"], set()).add(resolve_alias(r["business_id"], al))
+    return {r["row"]: (r, leads.get(r["capture_batch_id"], set())) for r in rows}

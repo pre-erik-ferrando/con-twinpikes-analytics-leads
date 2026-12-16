@@ -23,7 +23,8 @@ from ..normalize import (name_keys, normalize_category, normalize_phone, normali
 from ..state import (resume_context, RunContext, business_views, customer_index, extract_age_days, links, aliases,
                      sync_human_decisions, current_validations)
 from ..store import ENGINE_VIEWS
-from .common import area_index, facts_from_google, lead_cards, run_filter, run_match
+from .common import (area_index, current_web, enrich_estimates, enrichable, facts_from_google, lead_cards, place_text,
+                     run_filter, run_match)
 
 
 @dataclass
@@ -316,6 +317,7 @@ def evaluate_capture(ctx: RunContext, cfg, business_ids: set[int], source: str, 
     matches = run_match(ctx, cfg, [facts_from_google(views[b]) for b in included], "CAPTURE")
     to_enrich = [b for b in included if matches[b].outcome != "CUSTOMER"]
     mark_rows(ctx, to_enrich)
+    batch_row(ctx, cfg, views, area_ids)
     mode = llm.choose_mode(cfg.param("llm_mode_default", "AUTO") or "AUTO", len(to_enrich),
                            int(cfg.param("llm_direct_max_requests", 50)))
     est = cost.enrich_estimate(cfg, len(to_enrich), mode)
@@ -328,10 +330,30 @@ def evaluate_capture(ctx: RunContext, cfg, business_ids: set[int], source: str, 
     return summary
 
 
+def batch_row(ctx: RunContext, cfg, views: dict, area_ids: list[str]) -> None:
+    """The batch's row in biz_capture_batch, with enrich = No: Sales Ops marks it Yes in Intelek for Enrich to analyse
+    its leads, except the ones they exclude first (the client's, 16-12-2026)."""
+    ok = set(enrichable(ctx.store, ctx.country, ctx.profile, set(views)))
+    left = ok - set(current_web(ctx.store, ctx.country, ctx.profile, ok))             # found again: analysed already
+    est = [enrich_estimates(cfg, views[b].master.get("website")) for b in left]
+    known = all(None not in e.values() for e in est)
+    areas = cfg.search_areas()
+    names = [place_text(ctx.country, a.get("region_name"), a.get("area_name")) if a.get("level") == "SUBREGION"
+             else f"{ctx.country} - {a.get('area_name')}" for a in (areas[i] for i in area_ids if i in areas)]
+    batch = ctx.store.select("capture_batch", {"capture_batch_id": ctx.capture_batch_id})[0]
+    ctx.store.insert("biz_capture_batch", [{
+        "capture_batch_id": ctx.capture_batch_id, "country_region_subregion": "; ".join(n for n in names if n) or None,
+        "country": ctx.country, "profile": ctx.profile, "captured_at": batch["captured_at"].replace(microsecond=0),
+        "leads_to_enrich": len(left),
+        "estimated_cost_usd": round(sum(e["estimated_cost_usd"] for e in est), 2) if known else None,
+        "estimated_seconds": sum(int(e["estimated_seconds"]) for e in est) if known else None,
+        "enrich": "No", "requested_by": ctx.requested_by}])
+
+
 def mark_rows(ctx: RunContext, business_ids: list[int]) -> None:
-    """One PENDING row in biz_lead_validation per lead to enrich, with enrich = No, so Sales Ops marks in Intelek the
-    leads an ENRICH request processes (the client's, 15-12-2026). A lead that has a row already (found again in a
-    later batch) keeps it: its decision and its mark stay, and it is not listed twice."""
+    """One PENDING row in biz_lead_validation per lead to enrich, so Sales Ops excludes the ones it does not want
+    before the batch is enriched (the client's, 15-12-2026). A lead that has a row already (found again in a
+    later batch) keeps it: its decision stays, and it is not listed twice."""
     current = current_validations(ctx.store, ctx.country, ctx.profile)
     ids = [b for b in business_ids if b not in current]
     cards = lead_cards(ctx.store, ctx.country, ctx.profile, ids)

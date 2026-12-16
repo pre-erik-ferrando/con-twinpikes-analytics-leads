@@ -1,7 +1,7 @@
 """Table contracts: every table the engine or Intelek writes, in one place.
 
 - Configuration tables biz_cfg_* (Annex A of the definition + the review's changes).
-- Tables Intelek writes: biz_lead_validation, biz_run_approval, biz_suppression_request, biz_run_request.
+- Tables Intelek writes: biz_lead_validation, biz_capture_batch, biz_run_approval, biz_suppression_request, biz_run_request.
 - landing (raw, as received), ops (run control) and the engine's outputs (<step>_out, in biz).
 
 dbt never creates these: a model would drop+create them and lose what was written. `leadgen.py init`
@@ -11,7 +11,7 @@ Column names: the code uses LOGICAL names everywhere. Tables Intelek reads or wr
 have PHYSICAL names in "style A" (DT.1.1.3): natural key -> pk_, text -> des_, money -> imp_, the rest
 -> val_; inserted_at and updated_by unchanged.
 The time a row was written is `inserted_at`, except where it is one of a lead's dates (Table.stamp): captured_at in
-capture_batch and capture_batch_lead, enriched_at in web_validation_out; requested_at in
+capture_batch, capture_batch_lead and biz_capture_batch, enriched_at in web_validation_out; requested_at in
 biz_run_request and biz_suppression_request; and row_created_at in biz_lead_validation,
 where it is none of them (Intelek edits the row later) but orders the decisions. `physical()` derives them; store.py translates.
 Every table Intelek edits starts with `row` (pk_row), its primary key: one number per row, max + 1 when the
@@ -38,7 +38,7 @@ TS = "DateTime64(3)"
 
 
 STAMPS = {"capture_batch": "captured_at", "capture_batch_lead": "captured_at", "web_validation_out": "enriched_at",
-          "biz_lead_validation": "row_created_at", "biz_run_request": "requested_at",
+          "biz_lead_validation": "row_created_at", "biz_capture_batch": "captured_at", "biz_run_request": "requested_at",
           "biz_suppression_request": "requested_at"}
 
 
@@ -230,6 +230,16 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         C("row_created_at", TS, default="now64(3)")],  # not the validation date: lgn_v_lead.dt_validated_at
         key=("business_id", "profile"), order_by=("row",), style_a=True,
         comment="Sales Ops decision per lead; current = argMax by (row_created_at, reviewed_by)"),
+    Table(DB["biz"], "biz_capture_batch", [
+        ROW, C("capture_batch_id", "String"), C("country_region_subregion"),      # several areas: joined by "; "
+        C("country", LC, D.COUNTRIES), C("profile", LC, D.PROFILES), C("captured_at", "DateTime", default="now()"),
+        # what was left to enrich when the batch was captured, and its estimated cost and time (the sum of its leads'):
+        # the most it can be, because the leads Sales Ops excludes afterwards are not enriched
+        C("leads_to_enrich", "UInt32", default="0"), C("estimated_cost_usd", "Nullable(Float64)", money=True),
+        C("estimated_seconds", "Nullable(UInt32)"),
+        E("enrich", D.ENRICH_MARKS, default="'No'", physical_name="val_enrich"), C("requested_by", "String")],
+        key=("capture_batch_id",), order_by=("row",), style_a=True,
+        comment="One row per capture batch: Sales Ops marks val_enrich = Yes and Enrich analyses its leads not excluded"),
     Table(DB["biz"], "biz_run_approval", [
         ROW, C("run_id", "String"), E("approval_type", D.APPROVAL_TYPES),
         C("approved_amount_usd", "Nullable(Decimal(10, 2))", money=True), C("comment"), C("approved_by", "String"),

@@ -730,6 +730,20 @@ sources:
           - name: val_enrich
           - name: des_reviewed_by
           - name: dt_row_created_at
+      - name: biz_capture_batch
+        description: "One row per capture batch: Sales Ops marks val_enrich = Yes and Enrich analyses its leads not excluded"
+        columns:
+          - name: pk_row
+          - name: pk_capture_batch_id
+          - name: des_country_region_subregion
+          - name: des_country
+          - name: des_profile
+          - name: dt_captured_at
+          - name: val_leads_to_enrich
+          - name: imp_estimated_cost_usd
+          - name: val_estimated_seconds
+          - name: val_enrich
+          - name: des_requested_by
       - name: biz_run_approval
         description: "Cost approval or stale customer extract approval"
         columns:

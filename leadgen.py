@@ -14,7 +14,7 @@ upload files, everything is launched from here and the results are read in the l
     python leadgen.py capture-areas --retry RUN_ID                    # a FAILED capture again, paying only what failed
     python leadgen.py import-list FILE.csv --country AT         # an own list of businesses [PROPUESTA]
     python leadgen.py enrich --capture-batch cb_… [--mode AUTO|BATCH|DIRECT] [--max-leads N] [--reread]
-    python leadgen.py enrich --only-marked --country AT          # every lead marked enrich = Yes (Intelek's ENRICH)
+    python leadgen.py enrich --only-marked --country AT          # every batch marked enrich = Yes (Intelek's ENRICH)
     python leadgen.py approve-cost RUN_ID --amount 25          # then: python leadgen.py resume RUN_ID
     python leadgen.py approve-extract RUN_ID                    # a capture without a recent customer extract
     python leadgen.py resume RUN_ID                             # approvals given, or batches finished
@@ -143,7 +143,7 @@ def _capturer(cfg):
 
 def _start_enrich(st, capture_batch_id, by, mode="AUTO", max_leads=None, reread=False, request_id=None,
                   only_marked=False, country=None, profile=None):
-    """An enrichment of one capture batch or, without one (only_marked), of every lead marked enrich = Yes in
+    """An enrichment of one capture batch or, without one (only_marked), of every batch marked enrich = Yes in
     country and profile."""
     from leadgen.llm import make_provider
     from leadgen.steps.enrich import EnrichRequest, run_enrich
@@ -339,11 +339,11 @@ def export(capture_batch: str | None = None, out: str = "exports", by: str | Non
 
 def enrich(country: str | None = None, profile: str | None = None, llm_mode: str | None = None, by: str | None = None,
            credentials_dwh=None, openai_api_key=None, anthropic_api_key=None) -> list[dict]:
-    """2. Enrichment of the leads Sales Ops marked val_enrich = Yes in biz_lead_validation, whatever their batch
-    (the client's, 15-12-2026): one run per country that has marks (or only `country`). Above the cost threshold
+    """2. Enrichment of the capture batches Sales Ops marked val_enrich = Yes in biz_capture_batch, without the leads
+    they excluded (the client's, 16-12-2026): one run per country that has marks (or only `country`). Above the cost threshold
     a run waits in NEEDS_APPROVAL; poll continues it once approved."""
     from leadgen import domain as D
-    from leadgen.state import current_validations
+    from leadgen.steps.common import batch_leads
     _credentials(credentials_dwh, None, openai_api_key or _runner_value("openai_api_key"),
                  anthropic_api_key or _runner_value("anthropic_api_key"))
     st = store()
@@ -351,8 +351,8 @@ def enrich(country: str | None = None, profile: str | None = None, llm_mode: str
     country = country or _runner_value("country")
     out = []
     for c in ([country] if country else D.COUNTRIES):
-        if not any(v.get("enrich") == "Yes" for v in current_validations(st, c, profile).values()):
-            out.append({"country": c, "message": "no lead marked Yes"}) if country else None
+        if not batch_leads(st, c, profile, only_marked=True):
+            out.append({"country": c, "message": "no batch marked Yes"}) if country else None
             continue
         try:
             r = _start_enrich(st, None, _who(by), llm_mode or _runner_value("llm_mode") or "AUTO", only_marked=True,
@@ -363,13 +363,13 @@ def enrich(country: str | None = None, profile: str | None = None, llm_mode: str
     failed = [r for r in out if "error" in r]
     if failed:                              # Intelek shows the task as failed, with the reason
         raise RuntimeError("; ".join(f"{r['country']}: {r['error']}" for r in failed))
-    return out or [{"message": "no lead marked Yes"}]
+    return out or [{"message": "no batch marked Yes"}]
 
 
 def capture(country: str | None = None, region: str | None = None, subregion: str | None = None,
             by: str | None = None, credentials_dwh=None, apify_token=None) -> dict:
     """1. Capture of one subregion, up to the first customer match: no website or model. Its leads stay pending
-    enrichment until Sales Ops marks them and launches `enrich` (the client's, 16-12-2026). Intelek gives Country,
+    enrichment until Sales Ops marks the batch and launches `enrich` (the client's, 16-12-2026). Intelek gives Country,
     Region and Subregion; the rest comes from the configuration: the active pre-selected search terms,
     default_max_places_per_search and subdivide_default (run parameters), profile POOL_SPECIALIST. Above the cost
     threshold, or with an old customer extract, the run waits in NEEDS_APPROVAL; poll continues it once approved."""
@@ -444,7 +444,7 @@ def _launch(st, req: dict) -> dict:
             ctx, summary = run_reprocess(st, req["country"], req["profile"] or "POOL_SPECIALIST", by,
                                          request_id=rid)
             return {"run_id": ctx.run_id, **summary}
-        if kind == "ENRICH":            # the client's (15-12-2026): every lead Sales Ops marked enrich = Yes, any batch
+        if kind == "ENRICH":            # the client's (15-12-2026): every batch Sales Ops marked enrich = Yes
             return _start_enrich(st, None, by, req["llm_mode"] or "AUTO", request_id=rid, only_marked=True,
                                  country=req["country"], profile=req["profile"] or "POOL_SPECIALIST")
         if kind == "SCORE_ONLY":
@@ -731,7 +731,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--country"); s.add_argument("--profile", default="POOL_SPECIALIST")
     s.add_argument("--mode", default="AUTO", choices=["AUTO", "BATCH", "DIRECT"])
     s.add_argument("--max-leads", type=int); s.add_argument("--reread", action="store_true")
-    s.add_argument("--only-marked", action="store_true", help="only the leads marked enrich = Yes in Intelek")
+    s.add_argument("--only-marked", action="store_true", help="only the batches marked enrich = Yes in Intelek")
     s = sub.add_parser("resume"); s.add_argument("run_id")
     s = sub.add_parser("poll", help="launch the requests of biz_run_request, continue approved runs, collect batches")
     s.add_argument("--loop", action="store_true", help="repeat every run_request_poll_interval_s")

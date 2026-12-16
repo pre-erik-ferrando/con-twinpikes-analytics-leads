@@ -24,7 +24,7 @@ from leadgen.steps.export import confirm, run_export  # noqa: E402
 from leadgen.steps.maintenance import approve_rest  # noqa: E402
 from leadgen.store import ClickHouseStore  # noqa: E402
 
-from ..tests.conftest import SQUARE, FakeCapturer, FakeProvider, _cfg_rows, crawler, load_test_config  # noqa: E402
+from ..tests.conftest import SQUARE, FakeCapturer, FakeProvider, _cfg_rows, crawler, item, load_test_config  # noqa: E402
 from ..tests.test_flow import ITEMS  # noqa: E402
 
 DBT_DIR = Path(__file__).resolve().parents[3] / "transf_dbt"
@@ -673,3 +673,21 @@ def test_validation_ids_are_stored_as_text_and_read_as_numbers(ch):
     _dbt("run", "--select", "lgn_f_validation")
     assert q("SELECT business_id, duplicate_of FROM fld_bizlgn.lgn_f_validation WHERE business_id = %(b)s",
              parameters={"b": big}).result_rows == [(big, big - 1)]
+
+
+def test_a_marked_batch_is_enriched_without_its_excluded_leads(ch):
+    """biz_capture_batch on ClickHouse: the mark per batch, in place as Intelek does, and Enriched at the end."""
+    ctx, _ = run_capture(ch, FakeCapturer([item("p901", "Poolbau Neuhaus", ["Schwimmbadbauer"], "https://poolbau-neuhaus.at"),
+                                           item("p902", "Poolbau Altmann", ["Schwimmbadbauer"], "https://poolbau-altmann.at")]),
+                         CaptureRequest("AT", "POOL_SPECIALIST", ["AT-501"], ["Poolbau"], "ops", 20, approve_stale_extract=True))
+    [batch] = ch.select("biz_capture_batch", {"capture_batch_id": ctx.capture_batch_id})
+    leads = ch.select("biz_lead_validation", {"capture_batch_id": ctx.capture_batch_id})
+    assert (batch["enrich"], batch["leads_to_enrich"], batch["country_region_subregion"]) == \
+        ("No", 2, "AT - Salzburg - Salzburg(Stadt)") and len(leads) == 2
+    ch.update("biz_lead_validation", leads[0]["row"], {"decision": "EXCLUDED", "exclusion_reason": "NOT_VALID"})
+    ch.update("biz_capture_batch", batch["row"], {"enrich": "Yes"})
+    ectx, _ = run_enrich(ch, FakeProvider(), crawler(), EnrichRequest(None, "ops", only_marked=True, country="AT",
+                                                                      profile="POOL_SPECIALIST"))
+    assert ectx.state == "CLOSED"
+    assert {r["business_id"] for r in ch.select("web_validation_out", {"run_id": ectx.run_id})} == {leads[1]["business_id"]}
+    assert ch.select("biz_capture_batch", {"capture_batch_id": ctx.capture_batch_id})[0]["enrich"] == "Enriched"

@@ -20,12 +20,12 @@ from ..crawl import Crawler, CrawlLimits, CrawlResult
 from ..matching import MatchConfig, apply_verdicts, match
 from ..normalize import registrable_domain
 from ..response import SchemaError, check_answer, check_schema, technical_review
-from ..state import RunContext, business_views, customer_index, latest, permanent_exclusions, resume_context, \
-    suppressed, is_suppressed, sync_human_decisions, current_validations
+from ..state import RunContext, business_views, customer_index, latest, resume_context, sync_human_decisions, \
+    current_validations
 from ..store import ENGINE_VIEWS
 from .capture import RunFailed
-from .common import (capture_batch_leads, current_web, deciding_matches, facts_from_google, facts_with_web,
-                     is_customer, latest_filter, match_row)
+from .common import (batch_leads, capture_batch_leads, current_web, deciding_matches, enrichable, facts_from_google,
+                     facts_with_web, is_customer, match_row)
 
 NO_CONTENT = {"NO_WEBSITE": "NO_WEBSITE", "SOCIAL_ONLY": "SOCIAL_ONLY", "BLOCKED": "BLOCKED",
               "ROBOTS_DISALLOWED": "BLOCKED", "UNREACHABLE": "UNREACHABLE", "EMPTY": "INSUFFICIENT_EVIDENCE"}
@@ -33,7 +33,7 @@ NO_CONTENT = {"NO_WEBSITE": "NO_WEBSITE", "SOCIAL_ONLY": "SOCIAL_ONLY", "BLOCKED
 
 @dataclass
 class EnrichRequest:
-    capture_batch_id: str | None                               # None: the marked leads of country and profile
+    capture_batch_id: str | None                               # None: the marked batches of country and profile
     requested_by: str
     llm_mode: str = "AUTO"
     max_leads: int | None = None
@@ -41,7 +41,7 @@ class EnrichRequest:
     request_id: str | None = None                              # the biz_run_request row it comes from
     approve_cost_usd: float | None = None                      # COST approved with the request (a COMPLETE run's)
     parent_run_id: str | None = None                           # the COMPLETE run it belongs to (steps/complete.py)
-    only_marked: bool = False                                  # only the leads marked enrich = Yes in Intelek (ENRICH)
+    only_marked: bool = False                                  # only the batches marked enrich = Yes in Intelek (ENRICH)
     country: str | None = None                                 # without a batch (an ENRICH request of Intelek)
     profile: str | None = None
 
@@ -54,22 +54,13 @@ def _fail(ctx, msg):
 # --------------------------------------------------------------------------- selection and estimate
 def select_leads(ctx: RunContext, cfg, req: EnrichRequest) -> tuple[list[int], list[int]]:
     """(to_process, reused): included by the filter, not a customer after the first pass, not
-    excluded nor suppressed and, with only_marked, marked enrich = Yes by Sales Ops (its current row in
-    biz_lead_validation). Already enriched leads are reused (rescored) unless reread is asked."""
+    excluded nor suppressed and, with only_marked, in a capture batch marked enrich = Yes by Sales Ops
+    (biz_capture_batch; the client's, 16-12-2026). Already enriched leads are reused (rescored) unless reread is asked."""
     store = ctx.store
-    vals = current_validations(store, ctx.country, ctx.profile) if req.only_marked else {}
-    marked = {b for b, v in vals.items() if v.get("enrich") == "Yes"}
+    marked = set().union(*(leads for _, leads in batch_leads(store, ctx.country, ctx.profile, only_marked=True).values())) \
+        if req.only_marked else set()
     leads = capture_batch_leads(store, req.capture_batch_id) if req.capture_batch_id else marked
-    filt = latest_filter(store, ctx.country, ctx.profile, leads)
-    included = {b for b, r in filt.items() if r["decision"] == "INCLUDE"}
-    matches = deciding_matches(store, ctx.country, included)
-    excl = permanent_exclusions(store, ctx.country, ctx.profile)
-    sup = suppressed(store)
-    views = business_views(store, ctx.country, included)
-    ok = sorted(b for b in included if not is_customer(matches.get(b)) and b not in excl
-                and b in views and not is_suppressed(views[b], sup))
-    if req.only_marked:
-        ok = [b for b in ok if b in marked]
+    ok = enrichable(store, ctx.country, ctx.profile, leads & marked if req.only_marked else leads)
     done = set(current_web(store, ctx.country, ctx.profile, set(ok))) if not req.reread else set()
     to_process = [b for b in ok if b not in done]
     if req.max_leads is not None:
@@ -115,9 +106,9 @@ def run_enrich(store, provider: llm.Provider, crawler: Crawler | None, req: Enri
             raise ValueError(f"capture batch {req.capture_batch_id} not found")
         country, profile = batch[0]["country"], batch[0]["profile"]
     elif req.only_marked and req.country and req.profile:
-        country, profile = req.country, req.profile     # the client's (15-12-2026): every lead marked enrich = Yes
+        country, profile = req.country, req.profile     # the client's (15-12-2026): every batch marked enrich = Yes
     else:
-        raise ValueError("an enrichment needs its capture batch, or country and profile with only the marked leads")
+        raise ValueError("an enrichment needs its capture batch, or country and profile with only the marked batches")
     ctx = RunContext(store, runs.new_id("run"), "ENRICH", country, profile, req.requested_by,
                      capture_batch_id=req.capture_batch_id, vat_checker=vat_checker,
                      check_provider=check_provider)
@@ -576,14 +567,14 @@ def _collect(ctx, cfg, provider, reused: list[int], direct: list[int] = ()) -> t
         ctx.set_state("FAILED", f"{type(e).__name__}: {e}")
         raise
     _mark_enriched(ctx, {b for b in all_ids if b in web})
+    _mark_batches(ctx)
     ctx.set_state("CLOSED", json.dumps(summary))
     return ctx, summary
 
 
 def _mark_enriched(ctx, business_ids: set[int]) -> None:
     """val_enrich = Enriched on the current biz_lead_validation row of every lead the run analysed or reused (the
-    client's, 15-12-2026), with when it was analysed and its score (16-12-2026): Sales Ops sees in Intelek which
-    marks are done."""
+    client's, 15-12-2026), with when it was analysed and its score (16-12-2026)."""
     vals = current_validations(ctx.store, ctx.country, ctx.profile)
     rows = sorted({vals[b]["row"] for b in business_ids if b in vals and vals[b].get("enrich") != "Enriched"})
     if rows:
@@ -592,6 +583,18 @@ def _mark_enriched(ctx, business_ids: set[int]) -> None:
     facts = ctx.store.lead_facts(ctx.country, ctx.profile, set(have))
     ctx.store.update_each("biz_lead_validation", {have[b]: {"enriched_at": f["enriched_at"], "score": f["score"]}
                                                   for b, f in facts.items()})
+
+
+def _mark_batches(ctx) -> None:
+    """val_enrich = Enriched on every capture batch with nothing left to enrich (the client's, 16-12-2026). A batch with
+    a lead still without analysis keeps its mark: the next launch takes only what is missing."""
+    batches = batch_leads(ctx.store, ctx.country, ctx.profile)
+    ok = set(enrichable(ctx.store, ctx.country, ctx.profile, set().union(*(leads for _, leads in batches.values()))))
+    left = ok - set(current_web(ctx.store, ctx.country, ctx.profile, ok))
+    rows = sorted(row for row, (r, leads) in batches.items()
+                  if not leads & left and (leads & ok or r["enrich"] == "Yes"))
+    if rows:
+        ctx.store.update("biz_capture_batch", rows, {"enrich": "Enriched"})
 
 
 def _main_requests(store, run_id: str) -> dict[tuple, dict]:

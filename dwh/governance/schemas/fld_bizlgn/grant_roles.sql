@@ -5,6 +5,7 @@ GRANT r_fld_bizlgn TO <usr_leadgen>;
 GRANT r_fld_bizlgn_read_all TO <usr_intelek>;
 -- Intelek adds rows, and modifies and deletes them in place (by pk_row): one pk_row is one row (2026-12-10).
 GRANT INSERT, ALTER UPDATE, ALTER DELETE ON fld_bizlgn.biz_lead_validation TO <usr_intelek>;
+GRANT INSERT, ALTER UPDATE, ALTER DELETE ON fld_bizlgn.biz_capture_batch TO <usr_intelek>;
 GRANT INSERT, ALTER UPDATE, ALTER DELETE ON fld_bizlgn.biz_run_approval TO <usr_intelek>;
 GRANT INSERT, ALTER UPDATE, ALTER DELETE ON fld_bizlgn.biz_suppression_request TO <usr_intelek>;
 GRANT INSERT, ALTER UPDATE, ALTER DELETE ON fld_bizlgn.biz_run_request TO <usr_intelek>;
