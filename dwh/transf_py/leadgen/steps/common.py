@@ -167,7 +167,7 @@ def enrich_estimates(cfg, website: str | None) -> dict:
 
 
 def lead_cards(store, country: str, profile: str | None, business_ids) -> dict[int, dict]:
-    """business_id -> name, phone, website, region, subregion, enriched_at and score as lgn_v_lead shows them, and the
+    """business_id -> name, phone, website, region, subregion (and the three places in one), enriched_at and score as lgn_v_lead shows them, and the
     estimated cost and time of enriching it
     (master listing; the website's phone before Google's), copied into each biz_lead_validation row so Sales Ops sees whom
     it decides on (the client's, 15-12-2026)."""
@@ -183,8 +183,10 @@ def lead_cards(store, country: str, profile: str | None, business_ids) -> dict[i
     for b in ids:
         m = views[b].master if b in views else {}
         area = areas.get(m.get("subregion_code")) or {}
+        place = (country, area.get("region_name"), area.get("area_name"))
         out[b] = {"name": m.get("name"), "phone": web.get(b, {}).get("phone_e164") or m.get("phone_e164"),
                   "website": m.get("website"), "region": area.get("region_name"), "subregion": area.get("area_name"),
+                  "country_region_subregion": " - ".join(place) if all(place) else None,    # as lgn_v_run_lead
                   "enriched_at": facts.get(b, {}).get("enriched_at"), "score": facts.get(b, {}).get("score"), **enrich_estimates(cfg, m.get("website"))}
     return out
 

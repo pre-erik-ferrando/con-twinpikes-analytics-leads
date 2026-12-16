@@ -709,6 +709,7 @@ sources:
           - name: des_website
           - name: des_region
           - name: des_subregion
+          - name: des_country_region_subregion
           - name: pk_profile
           - name: des_country
           - name: des_run_id

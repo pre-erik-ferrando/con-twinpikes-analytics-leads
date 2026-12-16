@@ -215,6 +215,7 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         ROW, C("business_id", "String", big_id=True),
         # what Sales Ops needs to recognise the lead, copied by the engine when it writes the row (read-only)
         C("name"), C("phone"), C("website"), C("region"), C("subregion"),
+        C("country_region_subregion"),            # "AT - Salzburg - Hallein", one column to filter by; empty without a subregion
         C("profile", LC, D.PROFILES), C("country", LC, D.COUNTRIES), C("run_id", "String"),
         C("capture_batch_id"), C("captured_at", "DateTime", default="now()"),  # when the batch was captured; to the second: Intelek drops ms
         # copied by the engine too (read-only). enriched_at is text: empty until the analysis, and Intelek could not

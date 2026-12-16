@@ -619,7 +619,8 @@ def test_run_lead_has_each_lead_once_under_the_run_that_owns_its_batch(ch):
                             "AND table = 'lgn_v_run_lead' ORDER BY position").result_rows]
     lead = [c for (c,) in q("SELECT name FROM system.columns WHERE database = 'fld_bizlgn' "
                             "AND table = 'lgn_v_lead' ORDER BY position").result_rows]
-    run = ["des_row_type", "pk_area_id", "pk_run_id", "des_run_type", "des_state", "des_country", "des_profile", "des_capture_batch_id",
+    run = ["des_row_type", "pk_area_id", "pk_run_id", "des_run_type", "des_state", "des_country",
+           "des_country_region_subregion", "des_profile", "des_capture_batch_id",
            "dt_last_captured_at", "des_requested_by", "dt_requested_at", "dt_last_change", "des_message", "imp_estimated_usd",
            "imp_actual_usd"]
     assert cols == run + [c for c in lead if c not in ("des_country", "des_capture_batch_id")]   # plain names
@@ -628,6 +629,9 @@ def test_run_lead_has_each_lead_once_under_the_run_that_owns_its_batch(ch):
     assert areas and kinds["AREA"] == areas and kinds["RUN"] >= 1 and kinds["LEAD"] >= len(batch)
     assert q("SELECT count() FROM fld_bizlgn.lgn_v_run_lead WHERE des_row_type = 'AREA' AND (isNotNull(pk_run_id) "
              "OR isNotNull(pk_business_id) OR isNull(des_subregion))").result_rows[0][0] == 0
+    places = q("SELECT DISTINCT des_row_type, des_country_region_subregion FROM fld_bizlgn.lgn_v_run_lead").result_rows
+    assert {("LEAD", "AT - Salzburg - Salzburg(Stadt)"), ("AREA", "AT - Salzburg - Salzburg(Stadt)"), ("RUN", None)} <= set(places)
+    assert not [p for p in places if p[0] == "AREA" and not p[1]]
     last = dict(q("SELECT pk_area_id, des_capture_batch_id FROM fld_bizlgn.lgn_v_run_lead "
                   "WHERE des_row_type = 'AREA' AND isNotNull(dt_last_captured_at)").result_rows)
     assert last == {"AT-501": ctx.capture_batch_id}            # the latest batch per subregion, only where searched

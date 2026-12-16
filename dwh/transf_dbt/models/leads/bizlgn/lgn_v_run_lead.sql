@@ -8,6 +8,7 @@
 --   * AREA: one row per subregion of lgn_v_search_area (pk_area_id, country, region, subregion, code, quadrant, language
 --     in the lead's columns of the same name), so filtering country or region narrows areas and leads together;
 --     des_capture_batch_id is the latest batch that searched it and dt_last_captured_at when (empty: never).
+-- des_country_region_subregion joins the three names in one column (the same in biz_lead_validation); empty if any is.
 -- Only runs that are not part of another one: a COMPLETE run's CAPTURE and ENRICH are left out (their cost is the
 -- parent's in lgn_v_run_summary).
 -- A batch's leads go to ONE run, its owner: the run that captured it, or that run's COMPLETE parent. Other runs
@@ -37,7 +38,9 @@ owner AS (      -- one row per batch whose owner run is in `top`
 SELECT                                     -- every name explicit: a column of both r and l would be `r.x`
     if(l.pk_business_id IS NULL, 'RUN', 'LEAD') AS des_row_type, CAST(NULL AS Nullable(String)) AS pk_area_id,
     r.pk_run_id AS pk_run_id, r.des_run_type AS des_run_type, r.des_state AS des_state,
-    r.des_country AS des_country, r.des_profile AS des_profile,
+    r.des_country AS des_country,
+    concat(toString(r.des_country), ' - ', l.des_region, ' - ', l.des_subregion) AS des_country_region_subregion,
+    r.des_profile AS des_profile,
     if(o.capture_batch_id IS NULL, r.des_capture_batch_id, o.capture_batch_id) AS des_capture_batch_id,
     CAST(NULL AS Nullable(DateTime64(3))) AS dt_last_captured_at,
     r.des_requested_by AS des_requested_by, r.dt_requested_at AS dt_requested_at,
@@ -54,6 +57,7 @@ UNION ALL
 SELECT
     'LEAD' AS des_row_type, NULL AS pk_area_id,
     NULL AS pk_run_id, NULL AS des_run_type, NULL AS des_state, l.des_country AS des_country,
+    concat(toString(l.des_country), ' - ', l.des_region, ' - ', l.des_subregion) AS des_country_region_subregion,
     l.pk_profile AS des_profile, l.des_capture_batch_id AS des_capture_batch_id, NULL AS dt_last_captured_at,
     NULL AS des_requested_by,
     NULL AS dt_requested_at, NULL AS dt_last_change, NULL AS des_message, NULL AS imp_estimated_usd,
@@ -79,6 +83,7 @@ UNION ALL
 SELECT
     'AREA' AS des_row_type, a.pk_area_id AS pk_area_id,
     NULL AS pk_run_id, NULL AS des_run_type, NULL AS des_state, a.des_country AS des_country,
+    concat(toString(a.des_country), ' - ', a.des_region, ' - ', a.des_subregion) AS des_country_region_subregion,
     NULL AS des_profile, a.des_last_capture_batch_id AS des_capture_batch_id,
     a.dt_last_captured_at AS dt_last_captured_at, NULL AS des_requested_by,
     NULL AS dt_requested_at, NULL AS dt_last_change, NULL AS des_message, NULL AS imp_estimated_usd,
