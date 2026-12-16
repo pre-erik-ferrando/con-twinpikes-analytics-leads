@@ -300,23 +300,28 @@ def save_validation(by: str | None = None, credentials_dwh=None) -> dict:
     """3. Save of the validation (DT.8.1): every lead still To review becomes Approved, in every capture batch (the
     client's, 15-12-2026: no batch to choose), and every decision new since the last save gets its date
     (lgn_f_validation.validated_at; the batch's last one is lgn_v_lead.dt_last_validated_at). Per batch from the command line: approve-rest --capture-batch."""
-    from leadgen.steps.maintenance import approve_rest, record_validated
     _credentials(credentials_dwh)
-    st = store()
+    return _save_validation(store(), _who(by))
+
+
+def _save_validation(st, by: str, capture_batch: str | None = None) -> dict:
+    """The save of every capture batch or, from the command line (approve-rest), of one."""
+    from leadgen.steps.maintenance import approve_rest, record_validated
     groups: dict[tuple, list[str]] = {}
-    for r in st.select("capture_batch", columns=["capture_batch_id", "country", "profile"]):
+    for r in st.select("capture_batch", {"capture_batch_id": capture_batch} if capture_batch else None,
+                       columns=["capture_batch_id", "country", "profile"]):
         groups.setdefault((r["country"], r["profile"]), []).append(r["capture_batch_id"])
     approved: dict[str, int] = {}
     for (country, profile), batches in sorted(groups.items()):
         # one VALIDATION run per country and profile, so the task leaves a trace in lgn_v_run_summary even when
         # it approves nothing (Intelek shows no log of a task that succeeds)
-        ctx = RunContext(st, runs.new_id("run"), "VALIDATION", country, profile, _who(by))
+        ctx = RunContext(st, runs.new_id("run"), "VALIDATION", country, profile, by)
         ctx.set_state("REQUESTED", request={"task": "save_validation", "capture_batches": sorted(set(batches))})
         ctx.freeze_snapshot()
         ctx.set_state("SNAPSHOT_FROZEN")
         ctx.set_state("RUNNING")
         try:
-            done = {b: approve_rest(st, b, _who(by)) for b in sorted(set(batches))}
+            done = {b: approve_rest(st, b, by) for b in sorted(set(batches))}
             record_validated(st, country, profile, ctx.run_id)
         except Exception as e:
             ctx.set_state("FAILED", f"{type(e).__name__}: {e}")
@@ -635,7 +640,7 @@ def cmd(ns) -> int:
         if ns.no:          # DT.8.1: saving approves the rest; --no only says how many it would
             print(f"{n} leads would be approved (Approve the rest of the batch). Run it without --no to approve them.")
             return 0
-        print(f"{save_validation(ns.capture_batch, user(ns))['approved']} leads approved")
+        print(f"{_save_validation(st, user(ns), ns.capture_batch)['approved']} leads approved")
         return 0
     if c == "reject":
         from leadgen.steps.maintenance import reject

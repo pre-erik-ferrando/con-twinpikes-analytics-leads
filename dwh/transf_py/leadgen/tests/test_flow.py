@@ -2,6 +2,7 @@
 results -> monthly rematch, as Sales Ops would run them (DF.4)."""
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 
@@ -1161,6 +1162,25 @@ def test_save_validation_approves_the_pending_leads_of_every_batch(store, monkey
     assert cli.save_validation(by="ops") == {"approved": 2, "by_batch": {"cb_1": 2}} and seen == ["cb_1", "cb_2"]
     run = latest(store.select("pipeline_run", {"run_type": "VALIDATION"}), ("run_id",))        # its trace
     assert [(r["state"], r["message"]) for r in run.values()] == [("CLOSED", 'approved 2 leads: {"cb_1": 2}')]
+
+
+def test_approve_rest_from_the_command_line_saves_one_batch(store, monkeypatch, capsys):
+    """leadgen.py approve-rest --capture-batch (broken until 16-12-2026: it passed the batch as the user)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("leadgen_cli", Path(__file__).resolve().parents[4] / "leadgen.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    monkeypatch.setattr(cli, "store", lambda: store)
+    first, _ = _capture(store, [ITEMS[0]])
+    second, _ = _capture(store, [ITEMS[3]])
+    for c in (first, second):
+        run_enrich(store, FakeProvider(), crawler(), EnrichRequest(c.capture_batch_id, "ops"))
+    decided = lambda: {r["capture_batch_id"]: (r["decision"], r["reviewed_by"]) for r in store.select("biz_lead_validation")}  # noqa: E731
+    ns = lambda no: argparse.Namespace(command="approve-rest", capture_batch=second.capture_batch_id, by="ops", no=no)  # noqa: E731
+    assert cli.cmd(ns(True)) == 0 and {d for d, _ in decided().values()} == {"PENDING"}        # only counts
+    assert cli.cmd(ns(False)) == 0 and "1 leads approved" in capsys.readouterr().out
+    assert decided()[first.capture_batch_id][0] == "PENDING" and decided()[second.capture_batch_id] == ("ACCEPTED", "ops")
+    assert [r["decision"] for r in store.select("lead_validated_out")] == ["ACCEPTED"]          # with its date
 
 
 def test_each_decision_gets_the_date_of_the_save_that_saw_it(store):
