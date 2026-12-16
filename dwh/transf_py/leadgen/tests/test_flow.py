@@ -1050,21 +1050,31 @@ def test_the_enrich_task_of_intelek_enriches_the_marked_leads_of_each_country(st
 
 
 def test_the_capture_task_of_intelek_takes_only_country_region_and_subregion(store, monkeypatch):
-    """Intelek's task calls leadgen.capture(): the subregion by its name, the rest from the configuration."""
+    """Intelek's task calls leadgen.capture(): the subregion by its name, the rest from the configuration. It stops
+    before the enrichment (the client's, 16-12-2026): its leads wait for Sales Ops's mark."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("leadgen_cli", Path(__file__).resolve().parents[4] / "leadgen.py")
     cli = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cli)
-    calls = []
     monkeypatch.setattr(cli, "store", lambda: store)
     monkeypatch.setattr(cli, "_credentials", lambda *a, **k: None)
-    monkeypatch.setattr(cli, "_complete", lambda *a: calls.append(a) or {"state": "NEEDS_APPROVAL"})
+    monkeypatch.setattr(cli, "_capturer", lambda cfg: FakeCapturer(ITEMS))
     cfg = RunContext(store, "", "", "AT", "POOL_SPECIALIST", "").config()
     area = next(a for a in cfg.search_areas().values() if a["area_id"] == "AT-501")
     terms = [t["term"] for t in cfg.search_terms() if int(t.get("preselected") or 0) == 1]
     out = cli.capture("AT", area["region_name"], area["area_name"].upper(), by="ops")
-    assert out["area_id"] == "AT-501" and calls[0][3] == ["AT-501"] and calls[0][4] == terms and terms
-    assert calls[0][6:] == (cfg.param("default_max_places_per_search"), False, cfg.param("llm_mode_default"))
+    assert out["area_id"] == "AT-501" and out["state"] == "NEEDS_APPROVAL"          # no customer extract
+    req = json.loads(store.select("pipeline_run", {"run_id": out["run_id"], "state": "REQUESTED"})[0]["request_json"])
+    assert (req["area_ids"], req["terms"], req["subdivide"]) == (["AT-501"], terms, False) and terms
+    assert req["max_places_per_search"] == cfg.param("default_max_places_per_search")
+    store.insert("biz_run_approval", [{"run_id": out["run_id"], "approval_type": t, "approved_by": "ops",
+                                       "approved_amount_usd": 100.0} for t in ("STALE_CUSTOMER_EXTRACT", "COST")])
+    done = cli.poll_once(store)                                       # approved in Intelek: poll carries it on
+    assert [(d["run_id"], d["state"]) for d in done] == [(out["run_id"], None)]
+    run = latest(store.select("pipeline_run"), ("run_id",))
+    assert [(r["run_type"], r["state"]) for r in run.values()] == [("CAPTURE", "CLOSED")]   # and no enrichment
+    marks = store.select("biz_lead_validation")
+    assert marks and {m["enrich"] for m in marks} == {"No"} and not store.select("web_validation_out")
     with pytest.raises(ValueError, match="not an active subregion"):
         cli.capture("AT", "Wien", area["area_name"])                     # not in that region
 

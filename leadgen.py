@@ -367,15 +367,14 @@ def enrich(country: str | None = None, profile: str | None = None, llm_mode: str
 
 
 def capture(country: str | None = None, region: str | None = None, subregion: str | None = None,
-            by: str | None = None, credentials_dwh=None, apify_token=None, openai_api_key=None,
-            anthropic_api_key=None) -> dict:
-    """1. Capture of one subregion, as a COMPLETE run (DT.9): Intelek gives Country, Region and Subregion; the rest
-    comes from the configuration: the active pre-selected search terms, default_max_places_per_search,
-    subdivide_default and llm_mode_default (run parameters), profile POOL_SPECIALIST. Above the cost threshold the
-    run waits in NEEDS_APPROVAL; poll continues it once approved."""
-    _credentials(credentials_dwh, apify_token or _runner_value("apify_token"),
-                 openai_api_key or _runner_value("openai_api_key"),
-                 anthropic_api_key or _runner_value("anthropic_api_key"))
+            by: str | None = None, credentials_dwh=None, apify_token=None) -> dict:
+    """1. Capture of one subregion, up to the first customer match: no website or model. Its leads stay pending
+    enrichment until Sales Ops marks them and launches `enrich` (the client's, 16-12-2026). Intelek gives Country,
+    Region and Subregion; the rest comes from the configuration: the active pre-selected search terms,
+    default_max_places_per_search and subdivide_default (run parameters), profile POOL_SPECIALIST. Above the cost
+    threshold, or with an old customer extract, the run waits in NEEDS_APPROVAL; poll continues it once approved."""
+    from leadgen.steps.capture import CaptureRequest, run_capture
+    _credentials(credentials_dwh, apify_token or _runner_value("apify_token"))
     country = _one(country or _runner_value("country"), "Country")
     region = _one(region or _runner_value("region"), "Region", required=False)
     subregion = _one(subregion or _runner_value("subregion"), "Subregion")
@@ -386,13 +385,14 @@ def capture(country: str | None = None, region: str | None = None, subregion: st
     terms = [t["term"] for t in cfg.search_terms() if int(t.get("preselected") or 0) == 1]
     if not terms:
         raise ValueError(f"no active pre-selected search term for {country} in biz_cfg_search_term")
-    params = {p: cfg.param(p) for p in ("default_max_places_per_search", "subdivide_default", "llm_mode_default")}
+    params = {p: cfg.param(p) for p in ("default_max_places_per_search", "subdivide_default")}
     missing = [p for p, v in params.items() if v is None]
     if missing:                             # never a value chosen by the code
         raise ValueError(f"run parameters {', '.join(missing)} are required in biz_cfg_run_parameter")
-    out = _complete(st, country, profile, [area["area_id"]], terms, _who(by), int(params["default_max_places_per_search"]),
-                    bool(int(params["subdivide_default"])), str(params["llm_mode_default"]))
-    return {"area_id": area["area_id"], "terms": terms, **{k: v for k, v in out.items() if k != "log"}}
+    ctx, summary = run_capture(st, _capturer(cfg), CaptureRequest(
+        country, profile, [area["area_id"]], terms, _who(by), int(params["default_max_places_per_search"]),
+        bool(int(params["subdivide_default"]))))
+    return {"area_id": area["area_id"], "terms": terms, "run_id": ctx.run_id, "state": ctx.state, **summary}
 
 
 def _one(value, label: str, required: bool = True):
