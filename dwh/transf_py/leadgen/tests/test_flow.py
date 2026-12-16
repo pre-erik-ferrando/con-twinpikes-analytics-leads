@@ -1019,6 +1019,11 @@ def test_an_enrich_request_enriches_only_the_leads_marked_in_intelek(store):
     assert (rctx.state, rctx.capture_batch_id) == ("CLOSED", None)
     assert {r["business_id"] for r in store.select("web_validation_out", {"run_id": rctx.run_id})} == \
         {marked["business_id"]}
+    # the engine marks it Enriched (the client's, 15-12-2026); the others keep their mark
+    marks = {r["business_id"]: r["enrich"] for r in current_validations(store, "AT", "POOL_SPECIALIST").values()}
+    assert marks[marked["business_id"]] == "Enriched" and "Enriched" not in \
+        {m for b, m in marks.items() if b != marked["business_id"]}
+    assert select_leads(ectx, ectx.config(), marked_only) == ([], [])             # done: nothing marked Yes
 
 
 def test_the_enrich_task_of_intelek_enriches_the_marked_leads_of_each_country(store, monkeypatch):

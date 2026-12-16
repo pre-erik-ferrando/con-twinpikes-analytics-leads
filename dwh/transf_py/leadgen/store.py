@@ -22,7 +22,7 @@ from . import domain as D
 
 class Store(Protocol):
     def insert(self, table: str, rows: list[dict]) -> None: ...
-    def update(self, table: str, row: int, values: dict) -> None: ...
+    def update(self, table: str, row: int | list[int], values: dict) -> None: ...
     def select(self, table: str, where: dict | None = None, columns: list[str] | None = None) -> list[dict]: ...
     def hash64(self, values: list[str]) -> dict[str, int]: ...
     def now(self) -> datetime: ...
@@ -166,10 +166,11 @@ class MemoryStore:
                 r["loaded_at"] = r.get("loaded_at") or stamp
             self.tables.setdefault(table, []).append(r)
 
-    def update(self, table: str, row: int, values: dict) -> None:
-        """Changes the row with this pk_row in place, as Intelek does (inserted_at stays)."""
+    def update(self, table: str, row: int | list[int], values: dict) -> None:
+        """Changes the row with this pk_row (or these) in place, as Intelek does (inserted_at stays)."""
         values = _update_values(ddl.ALL_TABLES[table], row, values)
-        hits = [r for r in self.tables.get(table, []) if r.get("row") == row]
+        wanted = set(row) if isinstance(row, (list, tuple, set)) else {row}
+        hits = [r for r in self.tables.get(table, []) if r.get("row") in wanted]
         if not hits:
             raise KeyError(f"{table}: no row with pk_row {row}")
         for r in hits:
@@ -257,16 +258,17 @@ class ClickHouseStore:
                   else _to_physical(t, n, r[n]) if n in coded else r[n]) for n in names] for r in prepared]
         self.client.insert(t.fqn, data, column_names=[t.physical(n) for n in names])
 
-    def update(self, table: str, row: int, values: dict) -> None:
-        """Changes the row with this pk_row in place (a mutation, waited for), as Intelek does."""
+    def update(self, table: str, row: int | list[int], values: dict) -> None:
+        """Changes the row with this pk_row (or these, in one mutation) in place, waited for, as Intelek does."""
         t = ddl.ALL_TABLES[table]
         values = _update_values(t, row, values)
-        if not values:
+        rows = [int(r) for r in row] if isinstance(row, (list, tuple, set)) else [int(row)]
+        if not values or not rows:
             return
         params = {f"v{i}": _to_physical(t, c, v) for i, (c, v) in enumerate(values.items())}
         sets = ", ".join(f"{t.physical(c)} = %(v{i})s" for i, c in enumerate(values))
-        self.client.command(f"ALTER TABLE {t.fqn} UPDATE {sets} WHERE pk_row = %(row)s",
-                            parameters={**params, "row": int(row)}, settings={"mutations_sync": 2})
+        self.client.command(f"ALTER TABLE {t.fqn} UPDATE {sets} WHERE pk_row IN %(rows)s",
+                            parameters={**params, "rows": rows}, settings={"mutations_sync": 2})
 
     def select(self, table: str, where: dict | None = None, columns: list[str] | None = None) -> list[dict]:
         t = ddl.ALL_TABLES[table]

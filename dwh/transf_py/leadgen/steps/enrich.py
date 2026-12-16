@@ -575,8 +575,18 @@ def _collect(ctx, cfg, provider, reused: list[int], direct: list[int] = ()) -> t
     except BaseException as e:                # Ctrl-C too: the run must not stay COLLECTING
         ctx.set_state("FAILED", f"{type(e).__name__}: {e}")
         raise
+    _mark_enriched(ctx, {b for b in all_ids if b in web})
     ctx.set_state("CLOSED", json.dumps(summary))
     return ctx, summary
+
+
+def _mark_enriched(ctx, business_ids: set[int]) -> None:
+    """val_enrich = Enriched on the current biz_lead_validation row of every lead the run analysed or reused (the
+    client's, 15-12-2026): Sales Ops sees in Intelek which marks are done. One mutation for all of them."""
+    vals = current_validations(ctx.store, ctx.country, ctx.profile)
+    rows = sorted({vals[b]["row"] for b in business_ids if b in vals and vals[b].get("enrich") != "Enriched"})
+    if rows:
+        ctx.store.update("biz_lead_validation", rows, {"enrich": "Enriched"})
 
 
 def _main_requests(store, run_id: str) -> dict[tuple, dict]:

@@ -71,8 +71,8 @@ def test_clickhouse_update_is_a_waited_mutation_on_physical_names():
     ClickHouseStore(Client()).update("biz_cfg_run_parameter", 4, {"value": "12", "updated_by": "y"})
     sql, params, settings = sent[0]
     assert sql == ("ALTER TABLE fld_bizlgn.biz_cfg_run_parameter UPDATE des_value = %(v0)s, updated_by = %(v1)s "
-                   "WHERE pk_row = %(row)s")
-    assert params == {"v0": "12", "v1": "y", "row": 4} and settings == {"mutations_sync": 2}
+                   "WHERE pk_row IN %(rows)s")
+    assert params == {"v0": "12", "v1": "y", "rows": [4]} and settings == {"mutations_sync": 2}
 
 
 def test_null_in_a_defaulted_column_becomes_the_default():
