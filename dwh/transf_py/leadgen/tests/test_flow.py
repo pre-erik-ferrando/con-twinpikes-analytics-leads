@@ -1042,6 +1042,23 @@ def test_an_enrich_request_enriches_the_marked_batches_without_the_excluded_lead
     assert select_leads(ectx, ectx.config(), marked_only) == ([out], sorted(wanted))
 
 
+def test_the_rows_the_engine_adds_keep_the_enriched_mark(store):
+    """Approving, rejecting or reopening adds a row: it says Enriched if the lead was analysed (found 16-12-2026)."""
+    ctx, _ = _capture(store, ITEMS)
+    run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops"))
+    mark = lambda b: (lambda r: (r["decision"], r["enrich"]))(current_validations(store, "AT", "POOL_SPECIALIST")[b])  # noqa: E731
+    store.advance(seconds=1)
+    ids = to_review(store, ctx.capture_batch_id)
+    assert ids and approve_rest(store, ctx.capture_batch_id, "ops") == len(ids)
+    assert mark(ids[0]) == ("ACCEPTED", "Enriched")
+    store.advance(seconds=1)
+    reopen(store, ctx.capture_batch_id, ids[0], "ops")
+    assert mark(ids[0]) == ("PENDING", "Enriched")
+    store.advance(seconds=1)
+    reject(store, ctx.capture_batch_id, ids[0], "NOT_VALID", "ops")
+    assert mark(ids[0]) == ("EXCLUDED", "Enriched")
+
+
 def test_a_marked_batch_with_a_lead_left_keeps_its_mark(store):
     from leadgen.steps.enrich import EnrichRequest
     ctx, _ = _capture(store, ITEMS)

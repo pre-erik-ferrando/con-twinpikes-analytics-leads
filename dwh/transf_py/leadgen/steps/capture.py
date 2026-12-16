@@ -367,7 +367,7 @@ def mark_rows(ctx: RunContext, business_ids: list[int]) -> None:
     captured_at = batch[0]["captured_at"].replace(microsecond=0) if batch else None   # to the second (ddl)
     ctx.store.insert("biz_lead_validation", [{
         "business_id": b, **cards[b], "profile": ctx.profile, "country": ctx.country, "run_id": ctx.run_id,
-        "capture_batch_id": ctx.capture_batch_id, "captured_at": captured_at, "decision": "PENDING", "enrich": "No",
+        "capture_batch_id": ctx.capture_batch_id, "captured_at": captured_at, "decision": "PENDING",
         "reviewed_by": ctx.requested_by} for b in ids])
 
 

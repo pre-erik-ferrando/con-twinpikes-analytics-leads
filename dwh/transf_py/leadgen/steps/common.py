@@ -173,7 +173,7 @@ def place_text(country: str, region: str | None, subregion: str | None) -> str |
 
 
 def lead_cards(store, country: str, profile: str | None, business_ids) -> dict[int, dict]:
-    """business_id -> name, phone, website, region, subregion (and the three places in one), enriched_at and score as lgn_v_lead shows them, and the
+    """business_id -> name, phone, website, region, subregion (and the three places in one), enriched_at and score as lgn_v_lead shows them, the enrich mark and the
     estimated cost and time of enriching it
     (master listing; the website's phone before Google's), copied into each biz_lead_validation row so Sales Ops sees whom
     it decides on (the client's, 15-12-2026)."""
@@ -192,7 +192,9 @@ def lead_cards(store, country: str, profile: str | None, business_ids) -> dict[i
         out[b] = {"name": m.get("name"), "phone": web.get(b, {}).get("phone_e164") or m.get("phone_e164"),
                   "website": m.get("website"), "region": area.get("region_name"), "subregion": area.get("area_name"),
                   "country_region_subregion": place_text(country, area.get("region_name"), area.get("area_name")),
-                  "enriched_at": facts.get(b, {}).get("enriched_at"), "score": facts.get(b, {}).get("score"), **enrich_estimates(cfg, m.get("website"))}
+                  "enriched_at": facts.get(b, {}).get("enriched_at"), "score": facts.get(b, {}).get("score"),
+                  "enrich": "Enriched" if b in facts else "No",    # a new row of an analysed lead (approved, reopened…) says so
+                  **enrich_estimates(cfg, m.get("website"))}
     return out
 
 
