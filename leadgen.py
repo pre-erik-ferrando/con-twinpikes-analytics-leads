@@ -23,7 +23,7 @@ upload files, everything is launched from here and the results are read in the l
     python leadgen.py cancel RUN_ID                             # a run left unfinished: frees its areas / batch
     python leadgen.py review --capture-batch cb_…               # leads To review
     python leadgen.py reject --capture-batch cb_… --business-id N --reason KA_CHAIN
-    python leadgen.py reopen --capture-batch cb_… --business-id N    # back To review
+    python leadgen.py reopen --capture-batch cb_… --business-id N    # back to Pending
     python leadgen.py approve-rest --capture-batch cb_… [--no]   # the save of DT.8.1; --no only counts
     python leadgen.py export --capture-batch cb_… --out exports/
     python leadgen.py confirm-export exp_… --status FAILED     # the upload failed: export again
@@ -652,7 +652,7 @@ def cmd(ns) -> int:
     if c == "reopen":
         from leadgen.steps.maintenance import reopen
         reopen(st, ns.capture_batch, ns.business_id, user(ns))
-        print(f"{ns.business_id} back To review")
+        print(f"{ns.business_id} back to Pending")
         return 0
     if c == "export":
         summary = export(ns.capture_batch, ns.out, user(ns))

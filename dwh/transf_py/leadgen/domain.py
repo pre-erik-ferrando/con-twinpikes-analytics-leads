@@ -104,8 +104,8 @@ VALIDATION_DECISIONS = ("Pending", "Auto-Excluded", "Approved", "Rejected")
 VALIDATION_REASONS = ("ALREADY_CUSTOMER", "KA_CHAIN", "DUPLICATE", "HOT_TUB_SAUNA_ONLY", "NOT_VALID",
                       "BUSINESS_CLOSED")
 APPROVAL_SCOPES = ("LEAD", "REST_OF_BATCH")
-# DF.4's six states. Computed in lgn_v_lead, never stored (insert-only model).
-LEAD_STATUSES = ("Found", "Excluded by engine", "To review", "Rejected", "Approved", "Published")
+# DF.4's states with the client's names (17-12-2026): Found and To review are Pending. Computed in lgn_v_lead, never stored (insert-only model).
+LEAD_STATUSES = VALIDATION_DECISIONS + ("Published",)
 EXPORT_STATUSES = ("GENERATED", "UPLOADED", "FAILED")
 # Salesforce's monthly status file (v3.3 DT.8.4): the lead's state there and why it was discarded.
 SF_STATUSES = ("CONVERTED", "WORKING", "NURTURING", "DISCARDED")

@@ -559,7 +559,7 @@ def test_a_published_lead_that_turns_out_a_customer_is_disqualified(ch):
     row = {"run_id": "rematch", "business_id": lead, "country": "AT", "match_pass": "REMATCH",
            "origin": "AUTO", "outcome": "CUSTOMER", "signal": "VAT"}
     ch.insert("customer_match_out", [row])
-    assert status() == "Excluded by engine"
+    assert status() == "Auto-Excluded"
     ch.insert("customer_match_out", [{**row, "run_id": "sf", "origin": "SALESFORCE", "signal": None}])
     assert status() == "Published"
 
@@ -736,7 +736,7 @@ def test_zz_migration_of_the_lead_status_values(ch):
     counts = lambda: dict(ch.client.query(f"SELECT toString(des_decision), count() FROM {t} GROUP BY 1").result_rows)  # noqa: E731
     ch.command(f"ALTER TABLE {t} UPDATE des_decision = 'Pending' WHERE des_decision = 'Auto-Excluded' SETTINGS mutations_sync = 2")
     [(lead, country)] = ch.client.query(                  # a lead the engine excluded, Pending in the table
-        "SELECT pk_business_id, des_country FROM fld_bizlgn.lgn_v_lead WHERE des_status = 'Excluded by engine' "
+        "SELECT pk_business_id, des_country FROM fld_bizlgn.lgn_v_lead WHERE des_status = 'Auto-Excluded' "
         "AND des_decision IS NULL ORDER BY pk_business_id LIMIT 1").result_rows
     ch.insert("biz_lead_validation", [{"business_id": lead, "profile": "POOL_SPECIALIST", "country": country, "run_id": "r",
                                        "decision": "Pending", "reviewed_by": "ops"}])

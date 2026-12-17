@@ -27,7 +27,7 @@ ALTER TABLE fld_bizlgn.biz_lead_validation MODIFY COLUMN des_decision
 -- 6. the Pending leads the engine had already excluded
 ALTER TABLE fld_bizlgn.biz_lead_validation UPDATE des_decision = 'Auto-Excluded'
 WHERE des_decision = 'Pending' AND (toUInt64(pk_business_id), toString(pk_profile)) IN (
-    SELECT pk_business_id, toString(pk_profile) FROM fld_bizlgn.lgn_v_lead WHERE des_status = 'Excluded by engine')
+    SELECT pk_business_id, toString(pk_profile) FROM fld_bizlgn.lgn_v_lead WHERE des_status = 'Auto-Excluded')
 SETTINGS mutations_sync = 2;
 
 -- 7. check

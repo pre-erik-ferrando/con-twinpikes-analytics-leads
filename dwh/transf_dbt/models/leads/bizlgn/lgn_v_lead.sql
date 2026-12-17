@@ -2,16 +2,16 @@
 -- What Intelek reads (DT.8.2): one row per business and profile found by a capture, with its latest
 -- state and every filter as a literal column, because Intelek does not do joins. Style A names.
 --
--- des_status, DF.4's six states, computed (never stored: insert-only model), review "Estado del lead":
+-- des_status, computed (never stored: insert-only model), review "Estado del lead". The names are the client's
+-- (17-12-2026), the same as biz_lead_validation's plus Published; DF.4's Found and To review are both Pending:
 --   Published           exported (export not FAILED, DF.4, DT.8.5), and no later customer match (DF.6: the monthly
 --                       update disqualifies an approved or published lead that turns out to be a customer)
 --   Rejected            Sales Ops' current decision is Rejected
---   Excluded by engine  filter EXCLUDE, customer match, NOT_VALID website, or a Salesforce/engine exclusion
+--   Auto-Excluded       filter EXCLUDE, customer match, NOT_VALID website, or a Salesforce/engine exclusion
 -- A published lead stays Published whatever its state in Salesforce (des_sf_status, DT.8.4), also when
 -- the file says it is already a customer: only the rematch against the extract (origin AUTO) disqualifies.
 --   Approved            current decision Approved, not published
---   To review           scored, decision Pending or none
---   Found               in a capture batch, nothing else yet
+--   Pending             everything else: not enriched yet (val_score empty, DF.4's Found) or to review (scored)
 -- Aliases are resolved in `leads` (like lgn_d_business, lgn_f_validation and lgn_f_exclusion): a merged
 -- business is one row under its surviving id, with the captures of the businesses it absorbed.
 WITH leads AS (
@@ -56,10 +56,9 @@ SELECT
                 AND NOT (coalesce(m.outcome, '') = 'CUSTOMER' AND coalesce(m.origin, '') = 'AUTO'), 'Published',
             v.decision = 'Rejected', 'Rejected',
             r.decision = 'EXCLUDE' OR m.outcome = 'CUSTOMER' OR e.validation = 'NOT_VALID'
-                OR isNotNull(xe.business_id), 'Excluded by engine',
+                OR isNotNull(xe.business_id), 'Auto-Excluded',
             v.decision = 'Approved', 'Approved',
-            isNotNull(s.business_id), 'To review',
-            'Found')                                                  AS des_status,
+            'Pending')                                                AS des_status,
     -- identification and address
     b.name                                                            AS des_name,
     e.legal_name                                                      AS des_legal_name,

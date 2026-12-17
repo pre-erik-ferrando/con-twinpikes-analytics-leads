@@ -7,7 +7,7 @@
   live in SQL (dbt view lgn_f2_score) with the current configuration, so a change of points or bands shows
   at once; an exported lead keeps the score frozen at its export (export_lead_out).
 - CUSTOMER_REMATCH (DF.6, DT.5): after loading a new extract, re-matches every lead not excluded, published
-  ones included. Matching ones become Excluded by engine (customer) and are not exported again; a published
+  ones included. Matching ones become Auto-Excluded (customer) and are not exported again; a published
   one leaves Published (lgn_v_lead.des_status). A Salesforce "already customer" keeps it Published (DT.8.4).
 """
 from __future__ import annotations
@@ -109,7 +109,7 @@ def run_rematch(store, country: str, by: str, profile: str = "POOL_SPECIALIST") 
     ctx, cfg = _start(store, "CUSTOMER_REMATCH", country, profile, by, {"country": country})
     ctx.set_state("RUNNING")
     try:
-        # Found, To review and Approved: every lead not excluded, in ANY profile (the customer match is per
+        # Pending and Approved: every lead not excluded, in ANY profile (the customer match is per
         # business, not per profile); published leads too: a match disqualifies them (DF.6).
         # `profile` only labels the run.
         included = {b for (b, _p), r in store.filter_decisions(country, None, any_profile=True).items()
@@ -244,12 +244,12 @@ def cancel_run(store, run_id: str, by: str) -> dict:
 
 
 def reopen(store, capture_batch_id: str, business_id: int, by: str) -> None:
-    """Approved or Rejected -> To review, only before export (review DT.8). Reopening sets the lead's row
+    """Approved or Rejected -> Pending, only before export (review DT.8). Reopening sets the lead's row
     back to Pending; reopening an ALREADY_CUSTOMER rejection also retracts the customer correction it created, so the
     automatic match decides again, and reopening a DUPLICATE one undoes the merge (UNALIAS)."""
     batch = store.select("capture_batch", {"capture_batch_id": capture_batch_id})[0]
     if business_id in published_ids(store, batch["country"]):
-        raise ValueError("a Published lead cannot go back to To review (if its upload failed, confirm the "
+        raise ValueError("a Published lead cannot go back to Pending (if its upload failed, confirm the "
                          "export FAILED first)")
     own = [r for r in store.select("biz_lead_validation", {"business_id": business_id, "profile": batch["profile"]})]
     own_last = max(own, key=lambda r: (r["row_created_at"], r["reviewed_by"])) if own else {}

@@ -76,7 +76,7 @@ coinciden con la del lead.
 ## Cada mes y antes de abrir una zona nueva
 
 `load-customers EXTRACTO --country AT --source-system TWP_SHEET_AT --extract-date AAAA-MM-DD` y después
-`rematch --country AT`: los leads que ya son clientes pasan a Excluded by engine y no se vuelven a exportar; también los publicados, que dejan de estar Published. Un «ya cliente» que llega en el fichero de
+`rematch --country AT`: los leads que ya son clientes pasan a Auto-Excluded y no se vuelven a exportar; también los publicados, que dejan de estar Published. Un «ya cliente» que llega en el fichero de
 estados de Salesforce no los saca de Published. Revisa los leads de
 todos los perfiles a la vez, porque el cruce con clientes es por empresa, no por perfil.
 

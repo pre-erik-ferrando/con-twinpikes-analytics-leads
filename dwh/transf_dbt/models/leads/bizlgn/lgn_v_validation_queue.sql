@@ -15,5 +15,5 @@ SELECT
 FROM {{ ref('lgn_v_lead') }} AS l
 LEFT JOIN {{ ref('lgn_f_customer_match') }} AS m ON m.business_id = l.pk_business_id
 LEFT JOIN {{ ref('lgn_d_business') }} AS b ON b.business_id = l.pk_business_id
-WHERE l.des_status = 'To review'
+WHERE l.des_status = 'Pending' AND isNotNull(l.val_score)      -- without a score: not enriched yet
 SETTINGS join_use_nulls = 1, join_algorithm = 'hash'

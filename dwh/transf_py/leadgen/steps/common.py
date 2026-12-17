@@ -215,7 +215,7 @@ def enrichable(store, country: str, profile: str | None, leads: set[int]) -> lis
 
 
 def engine_excluded(store, country: str, profile: str | None, leads: set[int]) -> set[int]:
-    """Of these leads, the ones the engine excludes, as lgn_v_lead's Excluded by engine: the filter, the customer match,
+    """Of these leads, the ones the engine excludes, as lgn_v_lead's Auto-Excluded: the filter, the customer match,
     a NOT_VALID website or a discard in Salesforce."""
     matches = deciding_matches(store, country, leads)
     web = current_web(store, country, profile, leads)
