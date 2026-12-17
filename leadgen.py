@@ -214,6 +214,21 @@ DWH_SECRET_KEYS = {"host": "DBT_CH_HOST", "port": "DBT_CH_PORT", "user": "DBT_CH
                    "password": "DBT_CH_PASSWORD", "schema": "DBT_CH_SCHEMA"}
 
 
+def _api_key(name: str, value) -> str | None:
+    """A provider's key as text: Intelek gives a secret as plain text or as its fields ({"token": ...}, a dict or its
+    JSON). The error names the fields, never their values."""
+    if isinstance(value, str) and value.strip().startswith("{"):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            raise ValueError(f"the secret for {name} is neither plain text nor valid JSON") from None
+    if isinstance(value, dict):
+        if not isinstance(value.get("token"), str) or not value["token"].strip():
+            raise ValueError(f"the secret for {name} needs the field `token`; it has: {', '.join(map(str, value)) or 'none'}")
+        value = value["token"]
+    return str(value).strip() if value is not None else None
+
+
 def _credentials(credentials_dwh=None, apify_token=None, openai_api_key=None, anthropic_api_key=None) -> None:
     """Intelek's credentials into the environment (what is already set wins), then `.env` for what is left."""
     import os
@@ -228,6 +243,8 @@ def _credentials(credentials_dwh=None, apify_token=None, openai_api_key=None, an
                          f"{', '.join(DWH_SECRET_KEYS)}")
     pairs = {var: (secret or {}).get(key) for key, var in DWH_SECRET_KEYS.items()}
     pairs.update({"APIFY_TOKEN": apify_token, "OPENAI_API_KEY": openai_api_key, "ANTHROPIC_API_KEY": anthropic_api_key})
+    for var in ("APIFY_TOKEN", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        pairs[var] = _api_key(var, pairs[var])
     for var, value in pairs.items():
         if value not in (None, "") and not os.environ.get(var):
             os.environ[var] = str(value)

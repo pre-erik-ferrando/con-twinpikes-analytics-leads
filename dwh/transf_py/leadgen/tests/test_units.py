@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from datetime import datetime, timedelta
 
 import pytest
@@ -757,7 +758,7 @@ def test_status_month_is_normalized_so_it_sorts(raw, month):
 class _ApifyHTTP:
     """requests.Session stand-in: POST starts a run, GETs answer from a list."""
     def __init__(self, gets):
-        self.gets, self.posts = list(gets), []
+        self.gets, self.posts, self.sent = list(gets), [], []
 
     def _resp(self, status, body):
         import requests
@@ -765,11 +766,13 @@ class _ApifyHTTP:
         r.status_code, r._content = status, json.dumps(body).encode()
         return r
 
-    def post(self, url, params=None, json=None, timeout=None):
+    def post(self, url, params=None, json=None, headers=None, timeout=None):
         self.posts.append(url)
+        self.sent.append((params, headers))
         return self._resp(201, {"data": {"id": "r1", "status": "RUNNING"}})
 
-    def get(self, url, params=None, timeout=None):
+    def get(self, url, params=None, headers=None, timeout=None):
+        self.sent.append((params, headers))
         return self._resp(*self.gets.pop(0))
 
 
@@ -787,3 +790,24 @@ def test_apify_run_is_aborted_when_we_stop_waiting():
     with pytest.raises(TimeoutError, match="aborted"):
         ApifyCapturer("tok", "", poll_s=0, timeout_s=0, session=http).run({}, 1.0)
     assert http.posts[-1].endswith("/actor-runs/r1/abort")
+
+
+def test_the_apify_token_goes_in_a_header_never_in_the_url():
+    from leadgen.apify import ApifyCapturer
+    http = _ApifyHTTP([(200, {"data": {"id": "r1", "status": "SUCCEEDED", "defaultDatasetId": "d"}}), (200, [])])
+    ApifyCapturer("tok", "", poll_s=0, session=http).run({}, 1.0)
+    assert len(http.sent) == 3
+    assert all("tok" not in str(params) and headers == {"Authorization": "Bearer tok"} for params, headers in http.sent)
+
+
+def test_a_provider_key_comes_as_text_or_in_the_field_token():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("leadgen_cli", Path(__file__).resolve().parents[4] / "leadgen.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    for secret in ("apify_x", {"token": "apify_x"}, '{"token": "apify_x"}', {"token": " apify_x "}):
+        assert cli._api_key("APIFY_TOKEN", secret) == "apify_x"
+    assert cli._api_key("APIFY_TOKEN", None) is None
+    with pytest.raises(ValueError, match="it has: user, password") as e:
+        cli._api_key("APIFY_TOKEN", {"user": "u", "password": "hunter2"})
+    assert "hunter2" not in str(e.value)
