@@ -25,7 +25,7 @@ lista). Necesita la VPN y el `.env`.
    que se aprueba y se continúa desde la línea de comandos (`approve-extract` o `approve-cost`, y `resume`, con el `run_…` de la COMPLETE). Después `PHASE_A_RUNNING`,
    `AWAITING_BATCHES` en modo lote, `PHASE_B_RUNNING` y `CLOSED`, todo con el mismo `run_…`; `poll()` la
    lleva de un estado al siguiente. A mano: `complete --country … --areas … --terms … [--mode …]`.
-   **Tarea Capture de Intelek** (`leadgen.capture`, con `Credentials DWH` y `Apify Token`; este y la clave del modelo, como texto o en el campo `token` del secreto): solo pide país, región y subregión (una, por su nombre). Lo demás sale de la configuración: los
+   **Tarea Capture de Intelek** (`leadgen.capture`, con `Credentials DWH` y `Apify Token`; como texto o en el campo `token` del secreto; la clave del modelo, como texto o en el campo `key`): solo pide país, región y subregión (una, por su nombre). Lo demás sale de la configuración: los
    términos activos marcados pre-seleccionados del país, `default_max_places_per_search`
    y `subdivide_default`, perfil POOL_SPECIALIST. Lanza una ejecución CAPTURE: busca, filtra, cruza con
    clientes y se para ahí. Deja una fila de la tanda en `biz_capture_batch`, con

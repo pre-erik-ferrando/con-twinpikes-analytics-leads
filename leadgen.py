@@ -215,17 +215,18 @@ DWH_SECRET_KEYS = {"host": "DBT_CH_HOST", "port": "DBT_CH_PORT", "user": "DBT_CH
 
 
 def _api_key(name: str, value) -> str | None:
-    """A provider's key as text: Intelek gives a secret as plain text or as its fields ({"token": ...}, a dict or its
-    JSON). The error names the fields, never their values."""
+    """A provider's key as text: Intelek gives a secret as plain text or as its fields (a dict or its JSON):
+    `token` for Apify, `key` for the model's. The error names the fields, never their values."""
     if isinstance(value, str) and value.strip().startswith("{"):
         try:
             value = json.loads(value)
         except json.JSONDecodeError:
             raise ValueError(f"the secret for {name} is neither plain text nor valid JSON") from None
     if isinstance(value, dict):
-        if not isinstance(value.get("token"), str) or not value["token"].strip():
-            raise ValueError(f"the secret for {name} needs the field `token`; it has: {', '.join(map(str, value)) or 'none'}")
-        value = value["token"]
+        field = "token" if name == "APIFY_TOKEN" else "key"
+        if not isinstance(value.get(field), str) or not value[field].strip():
+            raise ValueError(f"the secret for {name} needs the field `{field}`; it has: {', '.join(map(str, value)) or 'none'}")
+        value = value[field]
     return str(value).strip() if value is not None else None
 
 

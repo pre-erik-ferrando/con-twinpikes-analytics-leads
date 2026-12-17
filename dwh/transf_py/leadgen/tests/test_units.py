@@ -800,13 +800,15 @@ def test_the_apify_token_goes_in_a_header_never_in_the_url():
     assert all("tok" not in str(params) and headers == {"Authorization": "Bearer tok"} for params, headers in http.sent)
 
 
-def test_a_provider_key_comes_as_text_or_in_the_field_token():
+def test_a_provider_key_comes_as_text_or_in_its_field():
     import importlib.util
     spec = importlib.util.spec_from_file_location("leadgen_cli", Path(__file__).resolve().parents[4] / "leadgen.py")
     cli = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cli)
     for secret in ("apify_x", {"token": "apify_x"}, '{"token": "apify_x"}', {"token": " apify_x "}):
         assert cli._api_key("APIFY_TOKEN", secret) == "apify_x"
+    for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        assert cli._api_key(name, "sk-x") == cli._api_key(name, {"key": "sk-x"}) == "sk-x"
     assert cli._api_key("APIFY_TOKEN", None) is None
     with pytest.raises(ValueError, match="it has: user, password") as e:
         cli._api_key("APIFY_TOKEN", {"user": "u", "password": "hunter2"})
