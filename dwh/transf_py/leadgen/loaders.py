@@ -109,11 +109,6 @@ def load_customers(store, cfg, path: Path, country: str, source_system: str, sub
     if missing:
         raise ValueError(f"{path.name}: columns missing for {source_system}: {', '.join(missing)}")
     extract_id = runs.new_id("ext")
-    store.insert("upload_file", [{"file_id": extract_id, "kind": "CUSTOMER_EXTRACT", "country": country,
-                                  "subsidiary_code": subsidiary_code or country, "source_system": source_system,
-                                  "extract_date": extract_date, "file_name": path.name, "loaded_by": loaded_by}])
-    store.insert("upload_row", [{"file_id": extract_id, "source_row_id": str(i),
-                                 "row_json": json.dumps(r, ensure_ascii=False)} for i, r in enumerate(rows)])
     maps = {r["map_name"]: cfg.value_map(r["map_name"]) for r in cfg.rows("biz_cfg_value_map")}
     legal = cfg.legal_forms()
     patterns = cfg.param("customer_test_name_patterns", ["test", "prueba", "dummy", "xxx"])
@@ -151,7 +146,15 @@ def load_customers(store, cfg, path: Path, country: str, source_system: str, sub
     for c in out:          # a generic mailbox is not a corporate domain
         if c["corporate_email_domain"] in shared:
             c["corporate_email_domain"] = None
+    if not out:
+        raise ValueError(f"{path.name}: no row has a customer code; nothing loaded, the previous extract stays in use")
+    store.insert("upload_row", [{"file_id": extract_id, "source_row_id": str(i),
+                                 "row_json": json.dumps(r, ensure_ascii=False)} for i, r in enumerate(rows)])
     store.insert("customer_norm_out", out)
+    # last: this row makes it the latest extract, so a load that stops halfway leaves the previous one in use
+    store.insert("upload_file", [{"file_id": extract_id, "kind": "CUSTOMER_EXTRACT", "country": country,
+                                  "subsidiary_code": subsidiary_code or country, "source_system": source_system,
+                                  "extract_date": extract_date, "file_name": path.name, "loaded_by": loaded_by}])
     by_country = {}
     for c in out:
         by_country[c["country"]] = by_country.get(c["country"], 0) + 1

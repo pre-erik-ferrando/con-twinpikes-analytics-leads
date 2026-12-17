@@ -42,7 +42,7 @@ cleanup() {
 trap cleanup EXIT
 
 printf '\033[1;36m==> starting a throwaway ClickHouse on localhost:%s\033[0m\n' "$PORT"
-(cd "$DATA" && "$CH_BIN" server -- --path="$DATA/" --http_port=$PORT \
+(cd "$DATA" && TZ=UTC "$CH_BIN" server -- --path="$DATA/" --http_port=$PORT \
    --tcp_port=19000 --mysql_port=19004 --postgresql_port=19005 --interserver_http_port=19009 \
    --logger.console=0 --logger.log="$DATA/server.log" --logger.errorlog="$DATA/server.err.log") &
 CH_PID=$!

@@ -105,6 +105,12 @@ def _to_physical(table: ddl.Table, name: str, value):
     return value
 
 
+def _utc(value):
+    """The client reads a UTC server's dates without a zone, and writes one without a zone as the machine's local
+    time: on Madrid time it was stored an hour or two earlier."""
+    return value.replace(tzinfo=timezone.utc) if isinstance(value, datetime) and value.tzinfo is None else value
+
+
 def _from_physical(table: ddl.Table, name: str, value):
     c = table.col(name)
     if c.language:
@@ -272,7 +278,7 @@ class ClickHouseStore:
         landing = t.db == ddl.DB["landing"]
         coded = {n for n in names if t.col(n).language or t.col(n).big_id}
         data = [[(_stringify(r[n]) if landing and n != "loaded_at"
-                  else _to_physical(t, n, r[n]) if n in coded else r[n]) for n in names] for r in prepared]
+                  else _to_physical(t, n, r[n]) if n in coded else _utc(r[n])) for n in names] for r in prepared]
         self.client.insert(t.fqn, data, column_names=[t.physical(n) for n in names])
 
     def update(self, table: str, row: int | list[int], values: dict) -> None:

@@ -728,6 +728,25 @@ def test_a_new_batch_does_not_inherit_the_last_validation_of_its_leads(ch):
     assert last(second) == [(2, True)]
 
 
+def test_dates_written_do_not_depend_on_the_machine_time_zone(ch, monkeypatch):
+    """now() is the server's, in UTC and without a zone: a machine on Madrid time stored it an hour earlier, so a
+    validation looked older than its capture and dt_last_validated_at stayed empty (found 17-12-2026)."""
+    import time
+    monkeypatch.setenv("TZ", "Europe/Madrid")
+    time.tzset()
+    try:
+        ch.insert("lead_validated_out", [{"save_no": 99, "validation_row": 1, "business_id": 990_001, "country": "AT",
+                                          "profile": "POOL_SPECIALIST", "decision": "Approved", "validated_at": ch.now(),
+                                          "run_id": "tz"}])
+        off = ch.client.query("SELECT abs(dateDiff('second', validated_at, now64(3))) FROM fld_bizlgn.lead_validated_out "
+                              "WHERE run_id = 'tz'").result_rows[0][0]
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+        ch.client.command("DELETE FROM fld_bizlgn.lead_validated_out WHERE run_id = 'tz'")
+    assert off < 60
+
+
 def test_zz_migration_of_the_lead_status_values(ch):
     """2026-12-17_lead_status_values.sql on a table with the old values (last: it rewrites the table's decisions)."""
     import re

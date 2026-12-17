@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 
 from .. import cost, ddl, llm, prompt, runs
@@ -87,6 +88,25 @@ def _usable(resp: dict | None) -> dict | None:
         return obj
     except (json.JSONDecodeError, SchemaError):
         return None
+
+
+# the key or the credit, not the lead: api_401/402/403, and how OpenAI and Anthropic say there is no credit left
+ACCOUNT_ERROR = re.compile(r"^(api|http)_40[123]\b|insufficient_quota|billing|credit balance", re.I)
+
+
+def _stop_if_model_down(failed: list[dict | None], n_requests: int) -> None:
+    """Stops the run when the model could not be used at all: the key or the credit failed, or every request
+    ended in an error. One lead that fails twice is not that: it goes to REVIEW / TECHNICAL (DT.6.4)."""
+    errors = [str((r or {}).get("error") or "") for r in failed]
+    account = [e for e in errors if ACCOUNT_ERROR.search(e)]
+    if account:        # the code only: the provider's message can quote part of the key
+        raise RunFailed(f"the model rejected the key or has no credit left ({account[0].split(':')[0]}): "
+                        "its leads stay not enriched; fix it and run Enrich again")
+    down = [r for r, e in zip(failed, errors) if (r or {}).get("status") == "ERRORED"
+            and (n_requests > 1 or not e.startswith("invalid_request"))]
+    if n_requests and len(down) == n_requests:
+        raise RunFailed(f"every request to the model failed ({errors[0].split(':')[0] or 'no reason given'}): "
+                        "its leads stay not enriched; run Enrich again")
 
 
 def _approved_usd(store, run_id: str) -> float | None:
@@ -497,7 +517,10 @@ def _collect(ctx, cfg, provider, reused: list[int], direct: list[int] = ()) -> t
             _batch_row(ctx, provider, batch_id, "DIRECT", "ENDED", None, [rq for rq, _ in retry])
             _write_responses(ctx, batch_id, out, attempt=2)
             for res in out:
-                responses[(res.custom_id,)] = {"status": res.status, "response_json": res.text, "attempt": "2"}
+                responses[(res.custom_id,)] = {"status": res.status, "response_json": res.text, "attempt": "2",
+                                               "error": res.error}
+        # before any lead is written: they stay not enriched, and the answers already paid are reused next time
+        _stop_if_model_down([responses.get(k) for k in reqs if usable(responses.get(k)) is None], len(reqs))
 
         competitor, fluidra = cfg.brands("COMPETITOR"), cfg.brands("FLUIDRA")
         index, extracts = customer_index(store, ctx.country)
@@ -564,7 +587,7 @@ def _collect(ctx, cfg, provider, reused: list[int], direct: list[int] = ()) -> t
                    "not_valid": sum(1 for b in processed if web.get(b, {}).get("validation") == "NOT_VALID"),
                    "llm_cost_usd": actual}
     except BaseException as e:                # Ctrl-C too: the run must not stay COLLECTING
-        ctx.set_state("FAILED", f"{type(e).__name__}: {e}")
+        ctx.set_state("FAILED", str(e) if isinstance(e, RunFailed) else f"{type(e).__name__}: {e}")
         raise
     _mark_enriched(ctx, {b for b in all_ids if b in web})
     _mark_batches(ctx)
@@ -670,6 +693,7 @@ def _pool_check(ctx, cfg, items: list[tuple[int, str, object]]) -> None:
             results = checker.send_direct(reqs, max_out, conc)
             _write_responses(ctx, batch_id, results, attempt=attempt)
             _batch_row(ctx, checker, batch_id, "DIRECT", "ENDED", None, reqs)
+            _stop_if_model_down([{"error": r.error} for r in results if r.status == "ERRORED"], 0)   # key or credit only
             for res in results:
                 v = _check_verdict({"status": res.status, "response_json": res.text})
                 if v is not None:

@@ -11,14 +11,14 @@ import pytest
 from leadgen import ddl, prompt, seed_loader
 from leadgen.loaders import load_customers
 from leadgen.llm import LLMResult
-from leadgen.state import RunContext, current_validations, latest, published_ids
+from leadgen.state import RunContext, current_validations, customer_index, latest, published_ids
 from leadgen.steps import maintenance
 from leadgen.steps.capture import CaptureRequest, RunFailed, resume_capture, run_capture, run_import_list
 from leadgen.steps.enrich import EnrichRequest, resume_enrich, run_enrich
 from leadgen.steps.export import confirm, run_export
 from leadgen.steps.maintenance import apply_sf_status, approve_rest, reject, reopen, run_rematch, to_review
 
-from .conftest import SQUARE, FakeCapturer, FakeProvider, _cfg_rows, answer, crawler, item
+from .conftest import SITES, SQUARE, FakeCapturer, FakeProvider, _cfg_rows, answer, crawler, item
 
 ITEMS = [
     item("p_huber", "Poolbau Huber", ["Schwimmbadbauer"], website="https://poolbau-huber.at", phone="+43662123456",
@@ -120,6 +120,36 @@ def test_full_flow(store, tmp_path):
     assert huber["business_id"] in published_ids(store, "AT")                        # stays Published
 
 
+@pytest.mark.parametrize("fails_at", ["upload_row", "customer_norm_out", "upload_file"])
+def test_a_customer_load_that_stops_halfway_leaves_the_previous_extract(store, tmp_path, monkeypatch, fails_at):
+    first = _customers(store, tmp_path)["extract_id"]
+    insert = store.insert
+
+    def broken(table, rows):
+        if table == fails_at:
+            raise ConnectionError("VPN down")
+        return insert(table, rows)
+
+    monkeypatch.setattr(store, "insert", broken)
+    with pytest.raises(ConnectionError):
+        _customers(store, tmp_path)
+    monkeypatch.setattr(store, "insert", insert)
+    index, extracts = customer_index(store, "AT")
+    assert index is not None and [e["extract_id"] for e in extracts.values()] == [first]
+    assert _capture(store)[1]["excluded_as_customer"] == 1
+
+
+def test_a_customer_file_with_no_customers_is_not_loaded(store, tmp_path):
+    first = _customers(store, tmp_path)["extract_id"]
+    f = tmp_path / "empty.csv"
+    f.write_text((tmp_path / "customers_at.csv").read_text(encoding="utf-8").splitlines()[0] + "\n,Nobody" + "," * 10 + "\n",
+                 encoding="utf-8")
+    cfg = RunContext(store, "t", "LOAD", "AT", "POOL_SPECIALIST", "t").config()
+    with pytest.raises(ValueError, match="no row has a customer code"):
+        load_customers(store, cfg, f, "AT", "TWP_SHEET_AT", "AT", None, "test")
+    assert [r["file_id"] for r in store.select("upload_file")] == [first]
+
+
 def test_rematch_disqualifies_unpublished_leads(store, tmp_path):
     ctx, _ = _capture(store, ITEMS[:1])
     run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops"))
@@ -171,6 +201,70 @@ def test_invalid_answer_is_retried_once_then_technical_review(store):
     assert len(bad.sent) == 2
     wv = store.select("web_validation_out", {"run_id": ectx.run_id})[0]
     assert (wv["validation"], wv["review_reason"]) == ("REVIEW", "TECHNICAL")
+
+
+class FailingProvider(FakeProvider):
+    """Answers like FakeProvider, except the businesses in `bad` (None: all), which get this error."""
+    def __init__(self, error, bad=None):
+        super().__init__()
+        self.error, self.bad = error, bad
+
+    def _res(self, r):
+        if self.bad is None or int(r.custom_id.split("_")[0][1:]) in self.bad:
+            self.sent.append(r)
+            return LLMResult(r.custom_id, "ERRORED", error=self.error)
+        return super()._res(r)
+
+
+TWO = [ITEMS[0], item("p_two", "Poolbau Zwei", ["Schwimmbadbauer"], website="https://poolbau-zwei.at",
+                      phone="+43662777777", reviews=4)]
+
+
+@pytest.mark.parametrize("mode", ["DIRECT", "BATCH"])
+@pytest.mark.parametrize("error", ["api_401: Incorrect API key provided: sk-abcd", "api_404: no such model",
+                                   "rate_limited: insufficient_quota", "invalid_request: credit balance is too low"])
+def test_a_model_that_cannot_be_used_fails_the_run_and_enriches_nothing(store, error, mode):
+    ctx, _ = _capture(store, ITEMS[:1])
+    req = EnrichRequest(ctx.capture_batch_id, "ops", llm_mode=mode)
+    prov = FailingProvider(error)
+    with pytest.raises(RunFailed) as e:
+        ectx, _ = run_enrich(store, prov, crawler(), req)
+        resume_enrich(store, prov, crawler(), ectx.run_id)
+    assert "sk-abcd" not in str(e.value)
+    last = max((r for r in store.select("pipeline_run") if r["run_type"] == "ENRICH"), key=lambda r: r["inserted_at"])
+    assert last["state"] == "FAILED" and last["message"] == str(e.value)
+    assert not store.select("web_validation_out")
+    assert {v["enrich"] for v in store.select("biz_lead_validation")} == {"No"}
+    assert store.select("biz_capture_batch")[0]["enrich"] != "Enriched"
+    assert approve_rest(store, ctx.capture_batch_id, "ops") == 0        # Save Validation skips it
+    _, s = run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops"))
+    assert s["enriched"] == 1 and approve_rest(store, ctx.capture_batch_id, "ops") == 1
+
+
+@pytest.fixture
+def two_sites(monkeypatch):
+    monkeypatch.setitem(SITES, "https://poolbau-zwei.at", "<html><body><p>Poolbau Zwei baut Schwimmbecken in Linz</p></body></html>")
+
+
+def test_credit_that_runs_out_halfway_fails_the_run_and_keeps_the_paid_answers(store, two_sites):
+    ctx, _ = _capture(store, TWO)
+    ids = sorted(v["business_id"] for v in store.select("biz_lead_validation"))
+    assert len(ids) == 2
+    with pytest.raises(RunFailed, match="no credit left"):
+        run_enrich(store, FailingProvider("rate_limited: insufficient_quota", {ids[1]}), crawler(),
+                   EnrichRequest(ctx.capture_batch_id, "ops"))
+    good = FakeProvider()
+    _, s = run_enrich(store, good, crawler(), EnrichRequest(ctx.capture_batch_id, "ops"))
+    assert s["enriched"] == 2 and len(good.sent) == 1                   # only the one that had no answer
+
+
+def test_one_lead_that_fails_is_a_technical_review(store, two_sites):
+    ctx, _ = _capture(store, TWO)
+    ids = sorted(v["business_id"] for v in store.select("biz_lead_validation"))
+    ectx, _ = run_enrich(store, FailingProvider("api_500: oops", {ids[1]}), crawler(),
+                         EnrichRequest(ctx.capture_batch_id, "ops"))
+    assert ectx.state == "CLOSED"
+    assert {r["business_id"]: r["review_reason"] for r in store.select("web_validation_out")}[ids[1]] == "TECHNICAL"
 
 
 def test_cached_answer_is_not_paid_twice(store):
