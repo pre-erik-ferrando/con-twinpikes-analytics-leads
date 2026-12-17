@@ -243,7 +243,9 @@ def poll(credentials_dwh=None, apify_token=None, openai_api_key=None, anthropic_
     every batch_poll_interval_min, the model's batches. For Intelek to schedule every run_request_poll_interval_s."""
     import fcntl
     import time
-    _credentials(credentials_dwh, apify_token, openai_api_key, anthropic_api_key)
+    _credentials(credentials_dwh, apify_token or _runner_value("apify_token"),
+                 openai_api_key or _runner_value("openai_api_key"),
+                 anthropic_api_key or _runner_value("anthropic_api_key"))
     lock = open(ROOT / ".poll.lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)        # a pass still running: this one does nothing

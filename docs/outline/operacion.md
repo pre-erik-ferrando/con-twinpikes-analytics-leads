@@ -18,7 +18,7 @@ lista). Necesita la VPN y el `.env`.
    Si la captación falla a medias (Apify caído, Ctrl-C), `capture-areas --retry RUN` la repite con la misma
    petición y solo paga las búsquedas que no terminaron: las demás se leen de `gmaps_place`.
    **Desde Intelek** (DT.9.1): la petición se escribe en `biz_run_request` (`run_type` COMPLETE, país,
-   perfil, términos, zonas, tope, subdividir, modo del modelo) y `poll()`, programado cada minuto, la
+   perfil, términos, zonas, tope, subdividir, modo del modelo) y `poll()`, programado cada minuto (en Intelek, con `Credentials DWH`, `Apify Token` y la clave del modelo), la
    lanza como una ejecución COMPLETE: estima todo el coste (Apify y modelo, contando como lead cada
    resultado posible) y, por encima del umbral o con el extracto antiguo, espera en `NEEDS_APPROVAL` hasta
    que se aprueba en Intelek (`biz_run_approval`, con el `run_…` de la COMPLETE). Después `PHASE_A_RUNNING`,
