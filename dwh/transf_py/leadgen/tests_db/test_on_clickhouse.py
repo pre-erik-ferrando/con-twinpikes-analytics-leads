@@ -133,7 +133,7 @@ def test_the_three_dates_of_a_lead_and_its_score_in_the_validation_table(ch):
     assert (got[row], got[other]) == ((None, None), ("2026-12-16 10:00:00", 12.5))
     ch.update_each("biz_lead_validation", {row: old, other: old2})
     # validated at: empty until the save, the save's date after it, empty again when reopened in place
-    v = next(v for v in current_validations(ch, "AT", "POOL_SPECIALIST").values() if v["decision"] == "ACCEPTED")
+    v = next(v for v in current_validations(ch, "AT", "POOL_SPECIALIST").values() if v["decision"] == "Approved")
     at = lambda: q("SELECT validated_at FROM fld_bizlgn.lgn_f_validation WHERE business_id = %(b)s "  # noqa: E731
                    "AND profile = 'POOL_SPECIALIST'", parameters={"b": v["business_id"]}).result_rows
     assert at() == [(None,)]
@@ -145,11 +145,11 @@ def test_the_three_dates_of_a_lead_and_its_score_in_the_validation_table(ch):
     first = at()
     assert first[0][0] is not None and last() == first
     assert q("SELECT count() FROM fld_bizlgn.lgn_v_lead WHERE isNotNull(dt_last_validated_at) "
-             "AND ifNull(des_decision, 'PENDING') = 'PENDING'").result_rows[0][0] > 0      # leads not decided too
+             "AND ifNull(des_decision, 'Pending') = 'Pending'").result_rows[0][0] > 0      # leads not decided too
     assert record_validated(ch, "AT", "POOL_SPECIALIST", "r") == 0 and at() == first
-    ch.update("biz_lead_validation", v["row"], {"decision": "PENDING"})
+    ch.update("biz_lead_validation", v["row"], {"decision": "Pending"})
     assert at() == [(None,)] and last() == first                # reopened: the batch keeps its last validation
-    ch.update("biz_lead_validation", v["row"], {"decision": "ACCEPTED"})
+    ch.update("biz_lead_validation", v["row"], {"decision": "Approved"})
     assert at() == first
 
 
@@ -339,7 +339,7 @@ def test_sql_exclusions_sf_status_and_categories_equal_the_reference(ch, tmp_pat
     other = next(r["business_id"] for r in ch.select("capture_batch_lead")
                  if f"AT-{r['business_id']}" not in codes)
     ch.insert("biz_lead_validation", [{"business_id": other, "profile": "POOL_SPECIALIST", "country": "AT",
-                                       "run_id": "t", "capture_batch_id": cb, "decision": "EXCLUDED",
+                                       "run_id": "t", "capture_batch_id": cb, "decision": "Rejected",
                                        "exclusion_reason": "NOT_VALID", "approval_scope": "LEAD", "reviewed_by": "ops"}])
     cfg = RunContext(ch, "t", "LOAD", "AT", "POOL_SPECIALIST", "t").config()
     head = "Lead code,Salesforce ID,Company,Status,Status month,Subregion code,Discard reason\n"
@@ -429,7 +429,7 @@ def test_sql_filter_decides_as_the_reference(ch):
     ch.insert("capture_batch_lead", batch)
     ch.insert("biz_suppression_request", [{"phone": "+43662000001", "reason": "test", "requested_by": "ops"}])
     ch.insert("biz_lead_validation", [{"business_id": 7_700_002, "profile": "POOL_SPECIALIST", "country": "AT",
-                                       "run_id": "syn", "capture_batch_id": "cb_syn", "decision": "EXCLUDED",
+                                       "run_id": "syn", "capture_batch_id": "cb_syn", "decision": "Rejected",
                                        "exclusion_reason": "NOT_VALID", "approval_scope": "LEAD", "reviewed_by": "ops"}])
 
     ref = reference_decisions(ch, "AT", None, any_profile=True)
@@ -494,7 +494,7 @@ def test_sql_validation_and_alias_decide_as_the_engine_after_a_duplicate(ch):
     a, b, c, d = [int(x) for (x,) in ch.client.query(
         "SELECT business_id FROM fld_bizlgn.lgn_f2_score WHERE country = 'DE' ORDER BY business_id LIMIT 4").result_rows]
     val = {"profile": "POOL_SPECIALIST", "country": "DE", "run_id": "t", "capture_batch_id": "cb_t",
-           "decision": "EXCLUDED", "exclusion_reason": "DUPLICATE", "approval_scope": "LEAD", "reviewed_by": "ops"}
+           "decision": "Rejected", "exclusion_reason": "DUPLICATE", "approval_scope": "LEAD", "reviewed_by": "ops"}
     ch.insert("biz_lead_validation", [{**val, "business_id": a, "duplicate_of": b},
                                       {**val, "business_id": c, "duplicate_of": d}])
     ch.insert("business_identity_out", [{"kind": "ALIAS", "business_id": x, "other_business_id": y,
@@ -509,7 +509,7 @@ def test_sql_validation_and_alias_decide_as_the_engine_after_a_duplicate(ch):
         "SELECT business_id, decision, exclusion_reason FROM fld_bizlgn.lgn_f_validation WHERE country = 'DE'"
         ).result_rows}
     py_val = {x: (v["decision"], v.get("exclusion_reason")) for x, v in current_validations(ch, "DE").items()}
-    assert b not in sql_val and sql_val[c] == ("EXCLUDED", "DUPLICATE") and sql_val == py_val
+    assert b not in sql_val and sql_val[c] == ("Rejected", "DUPLICATE") and sql_val == py_val
 
 
 def test_sql_follows_merges_as_the_engine(ch):
@@ -669,7 +669,7 @@ def test_validation_ids_are_stored_as_text_and_read_as_numbers(ch):
     text there; the engine works with the number and lgn_f_validation reads it as one."""
     big = 14_273_951_529_253_816_946                                     # a real id, above 2^63 too
     ch.insert("biz_lead_validation", [{"business_id": big, "profile": "POOL_SPECIALIST", "country": "AT",
-                                       "run_id": "r", "decision": "EXCLUDED", "exclusion_reason": "DUPLICATE",
+                                       "run_id": "r", "decision": "Rejected", "exclusion_reason": "DUPLICATE",
                                        "duplicate_of": big - 1, "reviewed_by": "ops"}])
     q = ch.client.query
     assert q("SELECT pk_business_id, val_duplicate_of FROM fld_bizlgn.biz_lead_validation "
@@ -690,7 +690,7 @@ def test_a_marked_batch_is_enriched_without_its_excluded_leads(ch):
     leads = ch.select("biz_lead_validation", {"capture_batch_id": ctx.capture_batch_id})
     assert (batch["enrich"], batch["leads_to_enrich"], batch["country_region_subregion"]) == \
         ("No", 2, "AT - Salzburg - Salzburg(Stadt)") and len(leads) == 2
-    ch.update("biz_lead_validation", leads[0]["row"], {"decision": "EXCLUDED", "exclusion_reason": "NOT_VALID"})
+    ch.update("biz_lead_validation", leads[0]["row"], {"decision": "Rejected", "exclusion_reason": "NOT_VALID"})
     ch.update("biz_capture_batch", batch["row"], {"enrich": "Yes"})
     ectx, _ = run_enrich(ch, FakeProvider(), crawler(), EnrichRequest(None, "ops", only_marked=True, country="AT",
                                                                       profile="POOL_SPECIALIST"))
@@ -718,11 +718,42 @@ def test_a_new_batch_does_not_inherit_the_last_validation_of_its_leads(ch):
     first = capture()
     rows = ch.select("biz_lead_validation", {"capture_batch_id": first})
     assert len(rows) == 2 and last(first) == [(2, False)]
-    ch.update("biz_lead_validation", rows[0]["row"], {"decision": "ACCEPTED"})
+    ch.update("biz_lead_validation", rows[0]["row"], {"decision": "Approved"})
     record_validated(ch, "AT", "POOL_SPECIALIST", "r")
     assert last(first) == [(2, True)]
     second = capture()
     assert last(first) == [] and last(second) == [(2, False)]
-    ch.update("biz_lead_validation", rows[1]["row"], {"decision": "EXCLUDED", "exclusion_reason": "NOT_VALID"})
+    ch.update("biz_lead_validation", rows[1]["row"], {"decision": "Rejected", "exclusion_reason": "NOT_VALID"})
     record_validated(ch, "AT", "POOL_SPECIALIST", "r")
     assert last(second) == [(2, True)]
+
+
+def test_zz_migration_of_the_lead_status_values(ch):
+    """2026-12-17_lead_status_values.sql on a table with the old values (last: it rewrites the table's decisions)."""
+    import re
+    old = "Enum8('PENDING' = 1, 'ACCEPTED' = 2, 'EXCLUDED' = 3)"
+    t = "fld_bizlgn.biz_lead_validation"
+    counts = lambda: dict(ch.client.query(f"SELECT toString(des_decision), count() FROM {t} GROUP BY 1").result_rows)  # noqa: E731
+    ch.command(f"ALTER TABLE {t} UPDATE des_decision = 'Pending' WHERE des_decision = 'Auto-Excluded' SETTINGS mutations_sync = 2")
+    [(lead, country)] = ch.client.query(                  # a lead the engine excluded, Pending in the table
+        "SELECT pk_business_id, des_country FROM fld_bizlgn.lgn_v_lead WHERE des_status = 'Excluded by engine' "
+        "AND des_decision IS NULL ORDER BY pk_business_id LIMIT 1").result_rows
+    ch.insert("biz_lead_validation", [{"business_id": lead, "profile": "POOL_SPECIALIST", "country": country, "run_id": "r",
+                                       "decision": "Pending", "reviewed_by": "ops"}])
+    before = counts()
+    final = ch.client.query("SELECT type FROM system.columns WHERE database = 'fld_bizlgn' AND table = 'biz_lead_validation' "
+                            "AND name = 'des_decision'").result_rows
+    ch.command(f"ALTER TABLE {t} MODIFY COLUMN des_decision String SETTINGS mutations_sync = 2")
+    ch.command(f"ALTER TABLE {t} UPDATE des_decision = transform(des_decision, ['Pending', 'Approved', 'Rejected'], "
+               "['PENDING', 'ACCEPTED', 'EXCLUDED']) WHERE 1 SETTINGS mutations_sync = 2")
+    ch.command(f"ALTER TABLE {t} MODIFY COLUMN des_decision {old} SETTINGS mutations_sync = 2")
+    sql = (Path(__file__).resolve().parents[3] / "governance/migrations/2026-12-17_lead_status_values.sql").read_text()
+    for stmt in re.sub(r"(?m)^--.*$", "", sql).split(";"):
+        if stmt.strip():
+            ch.command(stmt)
+    after = counts()
+    assert set(after) <= {"Pending", "Auto-Excluded", "Approved", "Rejected"} and after.get("Auto-Excluded")
+    assert after.get("Pending", 0) + after["Auto-Excluded"] == before["Pending"]
+    assert (after.get("Approved"), after.get("Rejected")) == (before.get("Approved"), before.get("Rejected"))
+    assert ch.client.query("SELECT type FROM system.columns WHERE database = 'fld_bizlgn' AND table = 'biz_lead_validation' "
+                           "AND name = 'des_decision'").result_rows == final

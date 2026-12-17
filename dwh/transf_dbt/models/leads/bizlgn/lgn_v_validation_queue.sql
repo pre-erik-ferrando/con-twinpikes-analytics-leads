@@ -1,5 +1,5 @@
 {{ config(materialized='view') }}
--- The leads Sales Ops validates (DF.9, DT.8.1): scored and not excluded, decision PENDING or none.
+-- The leads Sales Ops validates (DF.9, DT.8.1): scored and not excluded, decision Pending or none.
 -- Ordered for the call: score desc, then reviews, then name (DT.7.4).
 SELECT
     l.pk_business_id, l.pk_profile, l.des_country, l.des_capture_batch_id, l.des_name,

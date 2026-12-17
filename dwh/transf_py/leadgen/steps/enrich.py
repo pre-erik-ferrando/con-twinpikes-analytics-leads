@@ -24,7 +24,7 @@ from ..state import RunContext, business_views, customer_index, latest, resume_c
     current_validations
 from ..store import ENGINE_VIEWS
 from .capture import RunFailed
-from .common import (batch_leads, capture_batch_leads, current_web, deciding_matches, enrichable, facts_from_google,
+from .common import (batch_leads, capture_batch_leads, current_web, deciding_matches, enrichable, facts_from_google, mark_auto_excluded,
                      facts_with_web, is_customer, match_row)
 
 NO_CONTENT = {"NO_WEBSITE": "NO_WEBSITE", "SOCIAL_ONLY": "SOCIAL_ONLY", "BLOCKED": "BLOCKED",
@@ -568,6 +568,7 @@ def _collect(ctx, cfg, provider, reused: list[int], direct: list[int] = ()) -> t
         raise
     _mark_enriched(ctx, {b for b in all_ids if b in web})
     _mark_batches(ctx)
+    mark_auto_excluded(store, ctx.country, ctx.profile)
     ctx.set_state("CLOSED", json.dumps(summary))
     return ctx, summary
 

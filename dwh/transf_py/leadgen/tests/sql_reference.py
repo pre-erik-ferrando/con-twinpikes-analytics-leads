@@ -235,14 +235,14 @@ def ref_sf_status(store) -> list[dict]:
 
 # --------------------------------------------------------------------------- permanent exclusions (DT.8.1)
 def ref_exclusions(store) -> list[dict]:
-    """lgn_f_exclusion: HUMAN, the business's current Sales Ops decision is EXCLUDED; SALESFORCE, DISCARDED
+    """lgn_f_exclusion: HUMAN, the business's current Sales Ops decision is Rejected; SALESFORCE, DISCARDED
     in some month, for good (DT.8.4), with the reason of its latest such month."""
     from ..state import current_validations
 
     out = []
     for country in sorted({r["country"] for r in store.select("biz_lead_validation")}):
         for bid, v in current_validations(store, country).items():
-            if v["decision"] == "EXCLUDED":
+            if v["decision"] == "Rejected":
                 out.append({"business_id": bid, "country": country, "scope": "ALL", "profile": v.get("profile"),
                             "origin": "HUMAN", "reason": v.get("exclusion_reason") or "NOT_VALID",
                             "source_ref": f"validation:{v['row_created_at']}", "excluded_at": v["row_created_at"]})

@@ -2,7 +2,7 @@
 -- Permanent exclusions by business, with origin and reason (DT.8.1), aliases resolved, read from their
 -- sources. The only implementation: the engine reads it (state.permanent_exclusions, the filter);
 -- tests_db checks it against tests/sql_reference.py.
--- - HUMAN: the current Sales Ops decision of the business (latest of any profile) is EXCLUDED;
+-- - HUMAN: the current Sales Ops decision of the business (latest of any profile) is Rejected;
 -- - SALESFORCE: the lead was DISCARDED in Salesforce in some month (latest import of the month), for good
 --   (v3.3 DT.8.4), with the reason of its latest such month.
 SELECT
@@ -20,7 +20,7 @@ FROM (
     FROM {{ ref('lgn_f_validation') }} AS v
     GROUP BY v.business_id
 ) AS h
-WHERE h.decision = 'EXCLUDED'
+WHERE h.decision = 'Rejected'
 UNION ALL
 SELECT
     s.business_id AS business_id, s.country AS country, 'ALL' AS scope, CAST(NULL AS Nullable(String)) AS profile,

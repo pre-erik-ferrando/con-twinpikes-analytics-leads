@@ -5,12 +5,12 @@
 -- des_status, DF.4's six states, computed (never stored: insert-only model), review "Estado del lead":
 --   Published           exported (export not FAILED, DF.4, DT.8.5), and no later customer match (DF.6: the monthly
 --                       update disqualifies an approved or published lead that turns out to be a customer)
---   Rejected            Sales Ops' current decision is EXCLUDED
+--   Rejected            Sales Ops' current decision is Rejected
 --   Excluded by engine  filter EXCLUDE, customer match, NOT_VALID website, or a Salesforce/engine exclusion
 -- A published lead stays Published whatever its state in Salesforce (des_sf_status, DT.8.4), also when
 -- the file says it is already a customer: only the rematch against the extract (origin AUTO) disqualifies.
---   Approved            current decision ACCEPTED, not published
---   To review           scored, decision PENDING or none
+--   Approved            current decision Approved, not published
+--   To review           scored, decision Pending or none
 --   Found               in a capture batch, nothing else yet
 -- Aliases are resolved in `leads` (like lgn_d_business, lgn_f_validation and lgn_f_exclusion): a merged
 -- business is one row under its surviving id, with the captures of the businesses it absorbed.
@@ -54,10 +54,10 @@ SELECT
     l.country                                                         AS des_country,
     multiIf(isNotNull(pub.business_id)
                 AND NOT (coalesce(m.outcome, '') = 'CUSTOMER' AND coalesce(m.origin, '') = 'AUTO'), 'Published',
-            v.decision = 'EXCLUDED', 'Rejected',
+            v.decision = 'Rejected', 'Rejected',
             r.decision = 'EXCLUDE' OR m.outcome = 'CUSTOMER' OR e.validation = 'NOT_VALID'
                 OR isNotNull(xe.business_id), 'Excluded by engine',
-            v.decision = 'ACCEPTED', 'Approved',
+            v.decision = 'Approved', 'Approved',
             isNotNull(s.business_id), 'To review',
             'Found')                                                  AS des_status,
     -- identification and address

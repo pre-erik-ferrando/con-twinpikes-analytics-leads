@@ -23,7 +23,7 @@ from ..normalize import (name_keys, normalize_category, normalize_phone, normali
 from ..state import (resume_context, RunContext, business_views, customer_index, extract_age_days, links, aliases,
                      sync_human_decisions, current_validations)
 from ..store import ENGINE_VIEWS
-from .common import (area_index, current_web, enrich_estimates, enrichable, facts_from_google, lead_cards, place_text,
+from .common import (area_index, current_web, enrich_estimates, enrichable, facts_from_google, lead_cards, mark_auto_excluded, place_text,
                      run_filter, run_match)
 
 
@@ -317,6 +317,7 @@ def evaluate_capture(ctx: RunContext, cfg, business_ids: set[int], source: str, 
     matches = run_match(ctx, cfg, [facts_from_google(views[b]) for b in included], "CAPTURE")
     to_enrich = [b for b in included if matches[b].outcome != "CUSTOMER"]
     mark_rows(ctx, to_enrich)
+    mark_auto_excluded(store, ctx.country, ctx.profile)      # a lead found again may be excluded now
     batch_row(ctx, cfg, views, area_ids)
     mode = llm.choose_mode(cfg.param("llm_mode_default", "AUTO") or "AUTO", len(to_enrich),
                            int(cfg.param("llm_direct_max_requests", 50)))
@@ -358,7 +359,7 @@ def batch_row(ctx: RunContext, cfg, views: dict, area_ids: list[str]) -> None:
 
 
 def mark_rows(ctx: RunContext, business_ids: list[int]) -> None:
-    """One PENDING row in biz_lead_validation per lead to enrich, so Sales Ops excludes the ones it does not want
+    """One Pending row in biz_lead_validation per lead to enrich, so Sales Ops excludes the ones it does not want
     before the batch is enriched (the client's, 15-12-2026). A lead that has a row already (found again in a
     later batch) keeps it: its decision stays, and it is not listed twice."""
     current = current_validations(ctx.store, ctx.country, ctx.profile)
@@ -368,7 +369,7 @@ def mark_rows(ctx: RunContext, business_ids: list[int]) -> None:
     captured_at = batch[0]["captured_at"].replace(microsecond=0) if batch else None   # to the second (ddl)
     ctx.store.insert("biz_lead_validation", [{
         "business_id": b, **cards[b], "profile": ctx.profile, "country": ctx.country, "run_id": ctx.run_id,
-        "capture_batch_id": ctx.capture_batch_id, "captured_at": captured_at, "decision": "PENDING",
+        "capture_batch_id": ctx.capture_batch_id, "captured_at": captured_at, "decision": "Pending",
         "reviewed_by": ctx.requested_by} for b in ids])
 
 

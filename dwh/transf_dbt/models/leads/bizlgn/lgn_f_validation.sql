@@ -5,7 +5,7 @@
 -- business keeps one decision (the latest of its own and its absorbed businesses'), never two rows. A
 -- DUPLICATE rejection of an absorbed business does not follow it: it is the merge itself, not a decision
 -- on the surviving business (state.current_validations).
--- validated_at: when Save Validation first saw this decision (lead_validated_out); NULL while it is PENDING, not
+-- validated_at: when Save Validation first saw this decision (lead_validated_out); NULL while it is Pending, not
 -- saved yet, or decided before 2026-12-16 in Intelek. row_created_at is when the row was created, not decided:
 -- Intelek edits it in place. The tuple keeps a NULL date (argMax skips NULLs and would take an older decision's).
 SELECT
@@ -47,7 +47,7 @@ FROM (
         GROUP BY d.validation_row, d.business_id, d.profile
     ) AS vd ON vd.validation_row = src.pk_row AND vd.business_id = toUInt64(src.pk_business_id)
            AND vd.profile = src.pk_profile
-    WHERE NOT (isNotNull(al.surviving_id) AND toString(src.des_decision) = 'EXCLUDED'
+    WHERE NOT (isNotNull(al.surviving_id) AND toString(src.des_decision) = 'Rejected'
                AND ifNull(src.des_exclusion_reason, '') = 'DUPLICATE')
 ) AS v
 GROUP BY v.business_id, v.profile

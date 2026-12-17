@@ -23,7 +23,7 @@ from ..state import (RunContext, aliases, business_views, current_validations, c
 from ..store import ENGINE_VIEWS
 from .capture import RunFailed
 from .common import (current_web, deciding_matches, facts_from_google, facts_with_web, is_customer, lead_cards,
-                     match_row, run_filter)
+                     mark_auto_excluded, match_row, run_filter)
 
 
 def _start(store, run_type, country, profile, by, request) -> tuple[RunContext, object]:
@@ -95,6 +95,7 @@ def run_reprocess(store, country: str, profile: str, by: str, capture_batch_id: 
         matches = deciding_matches(store, country, ids)
         scored = {b for b in views if web.get(b, {}).get("validation") in ("VALID", "REVIEW")
                   and not is_customer(matches.get(b))}
+        mark_auto_excluded(store, country, profile)
         summary = {"businesses": len(views), "included": n_incl, "scored": len(scored),
                    "note": "scores are live: lgn_f2_score, with the current configuration"}
     except Exception as e:                    # noqa: BLE001
@@ -115,6 +116,8 @@ def run_rematch(store, country: str, by: str, profile: str = "POOL_SPECIALIST") 
                     if r["decision"] == "INCLUDE"}
         before = deciding_matches(store, country, included)
         res = _rematch(ctx, cfg, included, "REMATCH")
+        for p in sorted({r["profile"] for r in store.select("biz_lead_validation", {"country": country})}):
+            mark_auto_excluded(store, country, p)
         published = published_ids(store, country)
         newly = [b for b, r in res.items() if r.outcome == "CUSTOMER" and not is_customer(before.get(b))]
         summary = {"rematched": len(res), "new_customers": len(newly),
@@ -133,7 +136,7 @@ def _second(ts):
 
 
 def to_review(store, capture_batch_id: str) -> list[int]:
-    """Scored leads of the batch whose current decision is PENDING or none, not excluded nor customer."""
+    """Scored leads of the batch whose current decision is Pending or none, not excluded nor customer."""
     batches = store.select("capture_batch", {"capture_batch_id": capture_batch_id})
     if not batches:
         raise ValueError(f"capture batch {capture_batch_id} not found")
@@ -146,7 +149,7 @@ def to_review(store, capture_batch_id: str) -> list[int]:
     scored = {b for b in ids if web.get(b, {}).get("validation") in ("VALID", "REVIEW")}   # what lgn_f2_score scores
     vals = current_validations(store, country, profile)
     matches = deciding_matches(store, country, scored)
-    return sorted(b for b in scored if vals.get(b, {}).get("decision", "PENDING") == "PENDING"
+    return sorted(b for b in scored if vals.get(b, {}).get("decision", "Pending") == "Pending"
                   and not is_customer(matches.get(b)))
 
 
@@ -175,12 +178,12 @@ def _decide(store, batch: dict, ids: list[int], by: str, values: dict) -> None:
 
 def approve_rest(store, capture_batch_id: str, by: str, visible: list[int] | None = None,
                  active_filter: str | None = None) -> int:
-    """Approves the PENDING leads of the batch: only those shown (`visible`) or, with visible=None,
+    """Approves the Pending leads of the batch: only those shown (`visible`) or, with visible=None,
     "Approve the rest of the batch" (review DT.8: explicit scope, audited)."""
     batch = store.select("capture_batch", {"capture_batch_id": capture_batch_id})[0]
     pending = to_review(store, capture_batch_id)
     ids = [b for b in pending if visible is None or b in set(visible)]
-    _decide(store, batch, ids, by, {"decision": "ACCEPTED", "active_filter": active_filter,
+    _decide(store, batch, ids, by, {"decision": "Approved", "active_filter": active_filter,
                                     "approval_scope": "REST_OF_BATCH" if visible is None else "LEAD"})
     return len(ids)
 
@@ -188,16 +191,19 @@ def approve_rest(store, capture_batch_id: str, by: str, visible: list[int] | Non
 def record_validated(store, country: str, profile: str, run_id: str) -> int:
     """lead_validated_out: the date of every decision that changed since the last save (the client's, 16-12-2026).
     Intelek edits the decision in place and leaves no date, so it is when Save Validation ran. A lead reopened
-    since is recorded as PENDING, so its next decision gets a new date. Returns the decisions dated."""
+    since is recorded as Pending, so its next decision gets a new date. Returns the decisions dated."""
     log = sorted(store.select("lead_validated_out"), key=lambda r: r["save_no"])
     seen = {(r["validation_row"], r["business_id"]): r["decision"] for r in log}
     save_no, now = (log[-1]["save_no"] if log else 0) + 1, store.now()
+    # Auto-Excluded is the engine's, not a decision of Sales Ops: no date, like Pending
+    current = [{**v, "decision": "Pending" if v["decision"] == "Auto-Excluded" else v["decision"]}
+               for v in current_validations(store, country, profile).values()]
     rows = [{"save_no": save_no, "validation_row": v["row"], "business_id": v["business_id"], "country": country, "profile": profile,
-             "decision": v["decision"], "validated_at": None if v["decision"] == "PENDING" else now, "run_id": run_id}
-            for v in current_validations(store, country, profile).values()
-            if v["decision"] != seen.get((v["row"], v["business_id"]), "PENDING")]
+             "decision": v["decision"], "validated_at": None if v["decision"] == "Pending" else now, "run_id": run_id}
+            for v in current
+            if v["decision"] != seen.get((v["row"], v["business_id"]), "Pending")]
     store.insert("lead_validated_out", rows)
-    return sum(1 for r in rows if r["decision"] != "PENDING")
+    return sum(1 for r in rows if r["decision"] != "Pending")
 
 
 def reject(store, capture_batch_id: str, business_id: int, reason: str, by: str, customer_code: str | None = None,
@@ -212,7 +218,7 @@ def reject(store, capture_batch_id: str, business_id: int, reason: str, by: str,
     if r.get("requires_duplicate_of") and not duplicate_of:
         raise ValueError(f"{reason} needs the business that stays (duplicate_of)")
     _decide(store, batch, [business_id], by, {
-        "decision": "EXCLUDED", "exclusion_reason": reason, "customer_code": customer_code,
+        "decision": "Rejected", "exclusion_reason": reason, "customer_code": customer_code,
         "subsidiary_code": subsidiary_code, "duplicate_of": duplicate_of, "comment": comment, "approval_scope": "LEAD"})
 
 
@@ -239,7 +245,7 @@ def cancel_run(store, run_id: str, by: str) -> dict:
 
 def reopen(store, capture_batch_id: str, business_id: int, by: str) -> None:
     """Approved or Rejected -> To review, only before export (review DT.8). Reopening sets the lead's row
-    back to PENDING; reopening an ALREADY_CUSTOMER rejection also retracts the customer correction it created, so the
+    back to Pending; reopening an ALREADY_CUSTOMER rejection also retracts the customer correction it created, so the
     automatic match decides again, and reopening a DUPLICATE one undoes the merge (UNALIAS)."""
     batch = store.select("capture_batch", {"capture_batch_id": capture_batch_id})[0]
     if business_id in published_ids(store, batch["country"]):
@@ -247,18 +253,19 @@ def reopen(store, capture_batch_id: str, business_id: int, by: str) -> None:
                          "export FAILED first)")
     own = [r for r in store.select("biz_lead_validation", {"business_id": business_id, "profile": batch["profile"]})]
     own_last = max(own, key=lambda r: (r["row_created_at"], r["reviewed_by"])) if own else {}
-    if (own_last.get("decision") == "EXCLUDED" and own_last.get("exclusion_reason") == "DUPLICATE"
+    if (own_last.get("decision") == "Rejected" and own_last.get("exclusion_reason") == "DUPLICATE"
             and business_id in aliases(store)):
         store.insert("business_identity_out", [{"kind": "UNALIAS", "business_id": business_id,
                                                 "other_business_id": None, "reason": "HUMAN_REOPEN",
                                                 "run_id": batch["run_id"]}])
     cur = current_validations(store, batch["country"], batch["profile"]).get(business_id) or {}
-    if cur.get("decision") == "EXCLUDED" and cur.get("exclusion_reason") == "ALREADY_CUSTOMER":
+    if cur.get("decision") == "Rejected" and cur.get("exclusion_reason") == "ALREADY_CUSTOMER":
         store.insert("customer_match_out", [{
             "run_id": batch["run_id"], "business_id": business_id, "country": batch["country"],
             "profile": batch["profile"], "match_pass": "MANUAL", "origin": "HUMAN", "outcome": "RETRACTED",
             "signal": "HUMAN", "reason_text": f"Sales Ops reopened the lead ({by}): not a customer correction any more"}])
-    _decide(store, batch, [business_id], by, {"decision": "PENDING", "approval_scope": "LEAD"})
+    _decide(store, batch, [business_id], by, {"decision": "Pending", "approval_scope": "LEAD"})
+    mark_auto_excluded(store, batch["country"], batch["profile"])
 
 
 # --------------------------------------------------------------------------- Salesforce status (DT.8.4)

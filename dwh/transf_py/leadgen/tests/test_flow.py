@@ -79,7 +79,7 @@ def test_full_flow(store, tmp_path):
     reject(store, batch, mayr["business_id"], "NOT_VALID", "sales.ops")
     assert approve_rest(store, batch, "sales.ops") == 1
     vals = current_validations(store, "AT", "POOL_SPECIALIST")
-    assert vals[huber["business_id"]]["decision"] == "ACCEPTED"
+    assert vals[huber["business_id"]]["decision"] == "Approved"
     assert vals[huber["business_id"]]["approval_scope"] == "REST_OF_BATCH"
     assert (vals[huber["business_id"]]["name"], vals[mayr["business_id"]]["name"]) == ("Poolbau Huber", "Mayr Bau")
     assert vals[huber["business_id"]]["captured_at"] == \
@@ -280,7 +280,7 @@ def test_failed_export_lead_can_be_reopened(store, tmp_path):
     confirm(store, export_id, "FAILED", "ops")
     store.advance(seconds=1)
     maintenance.reopen(store, batch, bid, "ops")
-    assert current_validations(store, "AT", "POOL_SPECIALIST")[bid]["decision"] == "PENDING"
+    assert current_validations(store, "AT", "POOL_SPECIALIST")[bid]["decision"] == "Pending"
 
 
 def test_suppressed_after_approval_is_not_exported(store, tmp_path):
@@ -782,7 +782,7 @@ def test_duplicate_rejection_merges_without_excluding_the_survivor_and_reopen_un
     store.advance(seconds=1)
     _capture(store, ITEMS[:1])                                       # the next run merges a into b
     assert aliases(store) == {a: b}
-    assert current_validations(store, "AT", "POOL_SPECIALIST").get(b, {}).get("decision", "PENDING") == "PENDING"  # b untouched
+    assert current_validations(store, "AT", "POOL_SPECIALIST").get(b, {}).get("decision", "Pending") == "Pending"  # b untouched
     assert to_review(store, ctx.capture_batch_id) == [b]             # a is gone, b still to review
     store.advance(seconds=1)
     maintenance.reopen(store, ctx.capture_batch_id, a, "ops")        # a mistake: split them again
@@ -989,7 +989,7 @@ def test_an_enrich_request_enriches_the_marked_batches_without_the_excluded_lead
     ctx, cap = _capture(store, ITEMS)
     rows = store.select("biz_lead_validation", {"capture_batch_id": ctx.capture_batch_id})
     assert len(rows) == cap["pending_enrichment"] >= 2
-    assert {(r["decision"], r["enrich"]) for r in rows} == {("PENDING", "No")}
+    assert {(r["decision"], r["enrich"]) for r in rows} == {("Pending", "No")}
     captured = store.select("capture_batch", {"capture_batch_id": ctx.capture_batch_id})[0]["captured_at"]
     assert {r["captured_at"] for r in rows} == {captured.replace(microsecond=0)}                          # the batch's date
     # what Sales Ops needs to recognise the lead, as lgn_v_lead shows it (the client's, 15-12-2026)
@@ -1017,7 +1017,7 @@ def test_an_enrich_request_enriches_the_marked_batches_without_the_excluded_lead
     assert len(req) == 1
     assert set(select_leads(ectx, ectx.config(), marked_only)[0]) == {r["business_id"] for r in rows}
     out = rows[1]["business_id"]
-    store.update("biz_lead_validation", rows[1]["row"], {"decision": "EXCLUDED", "exclusion_reason": "NOT_VALID"})
+    store.update("biz_lead_validation", rows[1]["row"], {"decision": "Rejected", "exclusion_reason": "NOT_VALID"})
     wanted = {r["business_id"] for r in rows} - {out}
     assert set(select_leads(ectx, ectx.config(), marked_only)[0]) == wanted       # the excluded one is not paid for
     store.advance(seconds=1)
@@ -1052,7 +1052,7 @@ def test_a_batch_without_leads_to_enrich_says_so(store):
     batch = store.select("biz_capture_batch")[1]
     assert batch["enrich"] == "No"
     for r in store.select("biz_lead_validation", {"capture_batch_id": ctx.capture_batch_id}):
-        store.update("biz_lead_validation", r["row"], {"decision": "EXCLUDED", "exclusion_reason": "NOT_VALID"})
+        store.update("biz_lead_validation", r["row"], {"decision": "Rejected", "exclusion_reason": "NOT_VALID"})
     store.update("biz_capture_batch", batch["row"], {"enrich": "Yes"})
     ectx, _ = run_enrich(store, FakeProvider(), crawler(), EnrichRequest(None, "ops", only_marked=True, country="AT",
                                                                          profile="POOL_SPECIALIST"))
@@ -1068,22 +1068,49 @@ def test_approving_rejecting_and_reopening_change_the_row_of_the_lead(store):
     store.advance(seconds=1)
     ids = to_review(store, ctx.capture_batch_id)
     assert ids and approve_rest(store, ctx.capture_batch_id, "ops") == len(ids)
-    assert mark(ids[0]) == ("ACCEPTED", "Enriched")
+    assert mark(ids[0]) == ("Approved", "Enriched")
     store.advance(seconds=1)
     reopen(store, ctx.capture_batch_id, ids[0], "ops")
-    assert mark(ids[0]) == ("PENDING", "Enriched")
+    assert mark(ids[0]) == ("Pending", "Enriched")
     store.advance(seconds=1)
     reject(store, ctx.capture_batch_id, ids[0], "NOT_VALID", "ops")
-    assert mark(ids[0]) == ("EXCLUDED", "Enriched")
+    assert mark(ids[0]) == ("Rejected", "Enriched")
     reopen(store, ctx.capture_batch_id, ids[0], "boss")
     [row] = store.select("biz_lead_validation", {"business_id": ids[0]})
-    assert (row["decision"], row["exclusion_reason"], row["reviewed_by"], row["enrich"]) == ("PENDING", None, "boss", "Enriched")
+    assert (row["decision"], row["exclusion_reason"], row["reviewed_by"], row["enrich"]) == ("Pending", None, "boss", "Enriched")
     n = [r["business_id"] for r in store.select("biz_lead_validation")]
     assert len(n) == len(set(n))
     store.tables["biz_lead_validation"].remove(next(r for r in store.tables["biz_lead_validation"]
                                                     if r["business_id"] == ids[0]))
     reject(store, ctx.capture_batch_id, ids[0], "NOT_VALID", "ops")               # a lead without a row gets one
-    assert mark(ids[0]) == ("EXCLUDED", "Enriched")
+    assert mark(ids[0]) == ("Rejected", "Enriched")
+
+
+def test_the_engine_marks_auto_excluded_and_it_is_never_exported(store, tmp_path):
+    """Auto-Excluded (the client's, 17-12-2026) only over Pending; a lead approved by mistake after it is not exported."""
+    from leadgen.steps.common import mark_auto_excluded
+    ctx, _ = _capture(store, ITEMS)
+    run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops"))
+    a, b = sorted(current_validations(store, "AT", "POOL_SPECIALIST"))[:2]
+    row = lambda x: current_validations(store, "AT", "POOL_SPECIALIST")[x]                           # noqa: E731
+    sync = lambda: mark_auto_excluded(store, "AT", "POOL_SPECIALIST")                                # noqa: E731
+    assert row(a)["decision"] == row(b)["decision"] == "Pending"
+    web = {r["business_id"]: r for r in store.tables["web_validation_out"]}
+    was = web[a]["validation"]
+    web[a]["validation"] = "NOT_VALID"
+    sync()
+    assert (row(a)["decision"], row(b)["decision"]) == ("Auto-Excluded", "Pending")
+    assert maintenance.record_validated(store, "AT", "POOL_SPECIALIST", "r") == 0                    # not a decision
+    assert approve_rest(store, ctx.capture_batch_id, "ops") == 2 and row(a)["decision"] == "Auto-Excluded"
+    web[a]["validation"] = was                                                                       # valid after all
+    sync()
+    assert row(a)["decision"] == "Pending"
+    for r in web.values():
+        r["validation"] = "NOT_VALID"
+    store.update("biz_lead_validation", row(a)["row"], {"decision": "Approved"})
+    sync()
+    assert row(a)["decision"] == row(b)["decision"] == "Approved"                                    # theirs: not touched
+    assert run_export(store, ctx.capture_batch_id, "ops", tmp_path)[1]["exported"] == 0
 
 
 def test_a_marked_batch_with_a_lead_left_keeps_its_mark(store):
@@ -1177,10 +1204,10 @@ def test_approve_rest_from_the_command_line_saves_one_batch(store, monkeypatch, 
         run_enrich(store, FakeProvider(), crawler(), EnrichRequest(c.capture_batch_id, "ops"))
     decided = lambda: {r["capture_batch_id"]: (r["decision"], r["reviewed_by"]) for r in store.select("biz_lead_validation")}  # noqa: E731
     ns = lambda no: argparse.Namespace(command="approve-rest", capture_batch=second.capture_batch_id, by="ops", no=no)  # noqa: E731
-    assert cli.cmd(ns(True)) == 0 and {d for d, _ in decided().values()} == {"PENDING"}        # only counts
+    assert cli.cmd(ns(True)) == 0 and {d for d, _ in decided().values()} == {"Pending"}        # only counts
     assert cli.cmd(ns(False)) == 0 and "1 leads approved" in capsys.readouterr().out
-    assert decided()[first.capture_batch_id][0] == "PENDING" and decided()[second.capture_batch_id] == ("ACCEPTED", "ops")
-    assert [r["decision"] for r in store.select("lead_validated_out")] == ["ACCEPTED"]          # with its date
+    assert decided()[first.capture_batch_id][0] == "Pending" and decided()[second.capture_batch_id] == ("Approved", "ops")
+    assert [r["decision"] for r in store.select("lead_validated_out")] == ["Approved"]          # with its date
 
 
 def test_each_decision_gets_the_date_of_the_save_that_saw_it(store):
@@ -1190,15 +1217,15 @@ def test_each_decision_gets_the_date_of_the_save_that_saw_it(store):
     save = lambda: maintenance.record_validated(store, "AT", "POOL_SPECIALIST", "r")                 # noqa: E731
     log = lambda: [(r["decision"], r["validated_at"] is not None) for r in                           # noqa: E731
                    store.select("lead_validated_out", {"business_id": a["business_id"]})]
-    assert save() == 0 and log() == []                                            # all PENDING
-    store.update("biz_lead_validation", a["row"], {"decision": "EXCLUDED", "exclusion_reason": "NOT_VALID"})
+    assert save() == 0 and log() == []                                            # all Pending
+    store.update("biz_lead_validation", a["row"], {"decision": "Rejected", "exclusion_reason": "NOT_VALID"})
     assert save() == 1 and save() == 0
-    store.update("biz_lead_validation", b["row"], {"decision": "ACCEPTED"})
-    assert save() == 1 and log() == [("EXCLUDED", True)]                          # the first keeps its date
-    store.update("biz_lead_validation", a["row"], {"decision": "PENDING"})        # reopened, then decided again
+    store.update("biz_lead_validation", b["row"], {"decision": "Approved"})
+    assert save() == 1 and log() == [("Rejected", True)]                          # the first keeps its date
+    store.update("biz_lead_validation", a["row"], {"decision": "Pending"})        # reopened, then decided again
     assert save() == 0
-    store.update("biz_lead_validation", a["row"], {"decision": "EXCLUDED"})
-    assert save() == 1 and log() == [("EXCLUDED", True), ("PENDING", False), ("EXCLUDED", True)]
+    store.update("biz_lead_validation", a["row"], {"decision": "Rejected"})
+    assert save() == 1 and log() == [("Rejected", True), ("Pending", False), ("Rejected", True)]
 
 
 def test_cancelling_a_complete_run_cancels_its_steps(store):

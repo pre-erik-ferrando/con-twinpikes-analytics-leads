@@ -198,7 +198,7 @@ def current_validations(store, country: str, profile: str | None = None) -> dict
     out: dict[int, dict] = {}
     for r in store.select("biz_lead_validation", where):
         bid = resolve_alias(r["business_id"], al)
-        if bid != r["business_id"] and r["decision"] == "EXCLUDED" and r.get("exclusion_reason") == "DUPLICATE":
+        if bid != r["business_id"] and r["decision"] == "Rejected" and r.get("exclusion_reason") == "DUPLICATE":
             continue
         cur = out.get(bid)
         if cur is None or (r["row_created_at"], r["reviewed_by"]) >= (cur["row_created_at"], cur["reviewed_by"]):
@@ -208,7 +208,7 @@ def current_validations(store, country: str, profile: str | None = None) -> dict
 
 def permanent_exclusions(store, country: str, profile: str | None) -> dict[int, str]:
     """business_id -> 'ORIGIN:REASON' of its permanent exclusion (DT.8.1): the dbt view lgn_f_exclusion
-    (Sales Ops' current EXCLUDED decision, a DISCARDED in Salesforce), Sales Ops first."""
+    (Sales Ops' current Rejected decision, a DISCARDED in Salesforce), Sales Ops first."""
     out: dict[int, str] = {}
     rows = store.read_view("lgn_f_exclusion", {"country": country})
     for r in sorted(rows, key=lambda r: r["origin"] != "HUMAN"):
@@ -263,7 +263,7 @@ def sync_human_decisions(ctx: RunContext) -> int:
     al_done = set(aliases(store))
     matches, alias_rows = [], []
     for bid, v in current_validations(store, ctx.country).items():
-        if v["decision"] != "EXCLUDED":
+        if v["decision"] != "Rejected":
             continue
         reason = v.get("exclusion_reason") or "NOT_VALID"
         if reason == "DUPLICATE" and v.get("duplicate_of") and bid not in al_done:

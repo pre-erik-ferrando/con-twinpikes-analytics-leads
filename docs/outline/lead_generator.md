@@ -29,7 +29,8 @@ lectura de las webs.
 | Actualización mensual | `load-customers` + `rematch` | Los leads que ya son clientes se descualifican |
 
 Estados del lead (DF.4), calculados en `lgn_v_lead.des_status`: Found, Excluded by engine, To review,
-Rejected, Approved, Published.
+Rejected, Approved, Published. La columna que edita Sales Ops, `biz_lead_validation.des_decision`, tiene cuatro valores:
+Pending, Auto-Excluded (la pone el motor), Approved y Rejected.
 
 ## Doc. Técnica
 

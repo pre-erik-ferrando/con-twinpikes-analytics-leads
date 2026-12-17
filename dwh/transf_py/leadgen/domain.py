@@ -98,7 +98,9 @@ DISCARD_STAGES = ("CLOSED", "SUPPRESSED", "PREVIOUSLY_EXCLUDED", "TITLE_RULE", "
                   "DEFAULT_EXCLUDE", "CUSTOMER_MATCH", "NOT_VALID", "HUMAN_EXCLUSION", "SALESFORCE_EXCLUSION")
 MATCH_ORIGINS = ("AUTO", "HUMAN", "SALESFORCE")
 MATCH_PASSES = ("CAPTURE", "ENRICH", "REMATCH", "MANUAL")
-VALIDATION_DECISIONS = ("PENDING", "ACCEPTED", "EXCLUDED")
+# The lead's status in biz_lead_validation (the client's, 17-12-2026; DT.8.1 has PENDING, ACCEPTED, EXCLUDED): Auto-Excluded
+# is the engine's (common.mark_auto_excluded), Approved and Rejected are Sales Ops'.
+VALIDATION_DECISIONS = ("Pending", "Auto-Excluded", "Approved", "Rejected")
 VALIDATION_REASONS = ("ALREADY_CUSTOMER", "KA_CHAIN", "DUPLICATE", "HOT_TUB_SAUNA_ONLY", "NOT_VALID",
                       "BUSINESS_CLOSED")
 APPROVAL_SCOPES = ("LEAD", "REST_OF_BATCH")

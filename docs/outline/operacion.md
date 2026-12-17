@@ -35,7 +35,7 @@ lista). Necesita la VPN y el `.env`.
 3. **Enriquecimiento**: `enrich --capture-batch cb_… [--mode AUTO|BATCH|DIRECT] [--max-leads N] [--only-marked]`.
    - Desde Intelek, la tarea Enrich (`leadgen.enrich`, con `Credentials DWH` y la clave del modelo) enriquece
      las tandas con `val_enrich = Yes` en `biz_capture_batch`; una ejecución por país. Antes, Sales Ops excluye en
-     `biz_lead_validation` los leads que no quiere (`des_decision = EXCLUDED` y su motivo): no se enriquecen ni se pagan.
+     `biz_lead_validation` los leads que no quiere (`des_decision = Rejected` y su motivo): no se enriquecen ni se pagan.
      Al terminar, el motor pone `Enriched` en la tanda (`Nothing to enrich` si no tiene ningún lead que enriquecer) y en cada lead que analizó, con la fecha del análisis y la
      puntuación. `biz_capture_batch` trae los leads por enriquecer, el coste y el tiempo estimados al captar la tanda
      (el máximo; el tiempo, hasta 50 leads). Después se acepta o excluye cada lead, ya con la puntuación.
@@ -52,7 +52,9 @@ lista). Necesita la VPN y el `.env`.
      misma tanda (pagaría dos veces los mismos leads): `resume` o `cancel`.
    - Una ejecución que se quedó a medias y no se va a retomar: `cancel RUN` (libera sus zonas y su
      tanda; avisa de los lotes que sigan en el proveedor, que se cancelan allí).
-4. **Validación** en Intelek (`lgn_v_validation_queue`) o por línea de comandos: `review`, `reject
+4. **Validación**. `des_decision` en `biz_lead_validation`: `Pending` (valor inicial), `Auto-Excluded` (lo pone el motor si excluye el
+   lead después de captarlo: web no válida, cliente, filtro), `Approved` y `Rejected` (Sales Ops; Save Validation aprueba los
+   `Pending` que quedan). Un `Auto-Excluded` que se apruebe por error no se exporta. En Intelek (`lgn_v_validation_queue`) o por línea de comandos: `review`, `reject
    --business-id N --reason KA_CHAIN`, y `approve-rest --capture-batch cb_…` para aprobar el resto (con `--no` solo cuenta los que aprobaría). En Intelek, la tarea Save Validation (`leadgen.save_validation`, solo `Credentials DWH`) aprueba el resto de todas las tandas a la vez: no pide tanda. Deja una ejecución VALIDATION por país (CLOSED, «approved N leads: …») en `lgn_v_run_summary`, aunque no apruebe nada. También pone fecha a cada decisión nueva, rechazos incluidos, y la última de cada tanda sale en todos sus leads (`lgn_v_lead.dt_last_validated_at`): hasta que no se lanza, la fecha está vacía.
 5. **Exportación**: `export --capture-batch cb_… --out exports/` genera
    `<país>_salesforce_upload_<fecha>.xlsx` y sus leads pasan a Published. Se carga en el cockpit (o en

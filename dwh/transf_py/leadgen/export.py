@@ -1,4 +1,4 @@
-"""The Salesforce export (DT.8.5, review DT.8): one export, before the call, of the ACCEPTED leads.
+"""The Salesforce export (DT.8.5, review DT.8): one export, before the call, of the Approved leads.
 
 The columns are configuration (biz_cfg_export_column, target SALESFORCE): FIELD reads a field of the
 lead (steps/export.lead_fields), CONSTANT writes a text, VALUE_MAP translates a field with

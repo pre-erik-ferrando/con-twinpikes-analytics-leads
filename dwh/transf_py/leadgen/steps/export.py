@@ -1,8 +1,8 @@
-"""EXPORT (DT.8.5 + review DT.8): the Salesforce file of the ACCEPTED leads of a capture batch.
+"""EXPORT (DT.8.5 + review DT.8): the Salesforce file of the Approved leads of a capture batch.
 
-Only Approved leads go: current decision ACCEPTED, not exported before (a FAILED export can be
-regenerated), still not a customer after the latest match (the monthly rematch disqualifies them), not
-excluded, not suppressed (an erasure request after the approval still keeps it out). The export is GENERATED and its leads become Published (DF.4,
+Only Approved leads go: current decision Approved, not exported before (a FAILED export can be
+regenerated), not excluded by the engine whatever the decision says (filter, customer match, NOT_VALID website), not
+rejected, not suppressed (an erasure request after the approval still keeps it out). The export is GENERATED and its leads become Published (DF.4,
 DT.8.5); `confirm` may mark it UPLOADED, or FAILED to export them again.
 While the Market Cockpit is in use, the same file is loaded there (v3.3 DT.8.5).
 """
@@ -18,15 +18,15 @@ from ..domain import CURRENCY
 from ..state import (RunContext, business_views, current_validations, exported, is_suppressed, latest,
                      permanent_exclusions, suppressed)
 from ..store import ENGINE_VIEWS
-from .common import capture_batch_leads, current_web, deciding_matches, is_customer
+from .common import capture_batch_leads, current_web, engine_excluded
 
 
 def approved_leads(store, country: str, profile: str, business_ids: set[int] | None) -> list[int]:
     vals = current_validations(store, country, profile)
     exp = exported(store, country)
     excl = permanent_exclusions(store, country, profile)
-    ids = [b for b, v in vals.items() if v["decision"] == "ACCEPTED" and (business_ids is None or b in business_ids)]
-    matches = deciding_matches(store, country, set(ids))
+    ids = [b for b, v in vals.items() if v["decision"] == "Approved" and (business_ids is None or b in business_ids)]
+    auto = engine_excluded(store, country, profile, set(ids))      # an Auto-Excluded lead approved by mistake
     sup = suppressed(store)
     views = business_views(store, country, set(ids)) if any(sup.values()) else {}
     statuses: dict[int, set[str]] = {}
@@ -36,7 +36,7 @@ def approved_leads(store, country: str, profile: str, business_ids: set[int] | N
     for b in ids:
         if statuses.get(b, set()) & {"GENERATED", "UPLOADED"}:      # a lead is exported once
             continue
-        if is_customer(matches.get(b)) or b in excl:
+        if b in auto or b in excl:
             continue
         if b in sup["business_id"] or (b in views and is_suppressed(views[b], sup)):
             continue
