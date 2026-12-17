@@ -811,3 +811,11 @@ def test_a_provider_key_comes_as_text_or_in_the_field_token():
     with pytest.raises(ValueError, match="it has: user, password") as e:
         cli._api_key("APIFY_TOKEN", {"user": "u", "password": "hunter2"})
     assert "hunter2" not in str(e.value)
+
+
+def test_an_apify_error_says_the_reason_apify_gives():
+    import requests
+    from leadgen.apify import ApifyCapturer
+    http = _ApifyHTTP([(403, {"error": {"type": "insufficient-permissions", "message": "No access"}})])
+    with pytest.raises(requests.HTTPError, match="403, insufficient-permissions: No access"):
+        ApifyCapturer("tok", "", poll_s=0, session=http).run({}, 1.0)

@@ -94,6 +94,20 @@ class Capturer(Protocol):
     def run(self, actor_in: dict, max_charge_usd: float) -> ActorRun: ...
 
 
+def _raise_for_status(r) -> None:
+    """raise_for_status with the reason Apify gives in the body ({"error": {"type", "message"}}), not only the code."""
+    import requests
+    try:
+        r.raise_for_status()
+    except requests.HTTPError as e:
+        try:
+            err = r.json()["error"]
+            reason = f"{err['type']}: {err['message']}"
+        except (ValueError, KeyError, TypeError):
+            raise e from None
+        raise requests.HTTPError(f"Apify answered {r.status_code}, {reason}", response=r) from None
+
+
 class ApifyCapturer:
     def __init__(self, token: str, build: str, poll_s: float = 10, timeout_s: float = 3600, session=None):
         import requests
@@ -108,7 +122,7 @@ class ApifyCapturer:
         if self.build:
             params["build"] = self.build
         r = self.http.post(f"{API}/acts/{ACTOR_ID}/runs", params=params, json=actor_in, headers=self.auth, timeout=60)
-        r.raise_for_status()
+        _raise_for_status(r)
         data = r.json()["data"]
         run_id, t0 = data["id"], time.monotonic()
         while data["status"] in ("READY", "RUNNING"):
@@ -125,7 +139,7 @@ class ApifyCapturer:
     def _get(self, url: str, params: dict, timeout: int):
         """GET that fails on an HTTP error (an error page is not data)."""
         r = self.http.get(url, params=params, headers=self.auth, timeout=timeout)
-        r.raise_for_status()
+        _raise_for_status(r)
         return r.json()
 
 
