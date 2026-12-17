@@ -893,14 +893,14 @@ def test_second_check_failure_leaves_the_lead_valid_with_a_warning(store, tmp_pa
 
 
 
-def test_poll_picks_approved_runs_and_runs_waiting_for_batches(store):
+def test_poll_picks_runs_waiting_for_batches_and_not_approved_ones(store):
     from leadgen.runs import to_continue
     _threshold(store, 0.1)
     ctx, _ = _capture(store, ITEMS[:1])
     assert ctx.state == "NEEDS_APPROVAL" and to_continue(store) == []        # waits for a person
     store.insert("biz_run_approval", [{"run_id": ctx.run_id, "approval_type": "COST", "approved_amount_usd": 0.14,
                                        "approved_by": "boss"}])
-    assert [r["run_id"] for r in to_continue(store)] == [ctx.run_id]
+    assert to_continue(store) == []                                          # approved: `resume` continues it, not poll
     assert resume_capture(store, FakeCapturer(ITEMS[:1]), ctx.run_id)[0].state == "CLOSED"
     _threshold(store, 100)
     ectx, _ = run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops", llm_mode="BATCH"))
@@ -931,7 +931,7 @@ def test_complete_run_waits_once_for_its_approval_then_runs_both_phases(store):
     store.insert("biz_run_approval", [
         {"run_id": ctx.run_id, "approval_type": "STALE_CUSTOMER_EXTRACT", "approved_by": "boss"},
         {"run_id": ctx.run_id, "approval_type": "COST", "approved_amount_usd": est, "approved_by": "boss"}])
-    assert [r["run_id"] for r in to_continue(store)] == [ctx.run_id]
+    assert to_continue(store) == []                                            # approved: `resume` continues it
     ctx2, s2 = complete.advance(store, eng, ctx.run_id)
     assert ctx2.state == "CLOSED" and eng.capturer.calls
     assert _states(store, ctx.run_id) == ["REQUESTED", "SNAPSHOT_FROZEN", "NEEDS_APPROVAL", "PHASE_A_RUNNING",
@@ -1164,8 +1164,8 @@ def test_the_capture_task_of_intelek_takes_only_country_region_and_subregion(sto
     assert req["max_places_per_search"] == cfg.param("default_max_places_per_search")
     store.insert("biz_run_approval", [{"run_id": out["run_id"], "approval_type": t, "approved_by": "ops",
                                        "approved_amount_usd": 100.0} for t in ("STALE_CUSTOMER_EXTRACT", "COST")])
-    done = cli.poll_once(store)                                       # approved in Intelek: poll carries it on
-    assert [(d["run_id"], d["state"]) for d in done] == [(out["run_id"], None)]
+    assert cli.poll_once(store) == []                                 # poll leaves it: `resume` carries it on
+    cli._resume(store, latest(store.select("pipeline_run"), ("run_id",))[(out["run_id"],)])
     run = latest(store.select("pipeline_run"), ("run_id",))
     assert [(r["run_type"], r["state"]) for r in run.values()] == [("CAPTURE", "CLOSED")]   # and no enrichment
     marks = store.select("biz_lead_validation")

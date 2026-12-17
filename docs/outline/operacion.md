@@ -21,7 +21,7 @@ lista). Necesita la VPN y el `.env`.
    perfil, términos, zonas, tope, subdividir, modo del modelo) y `poll()`, programado cada minuto (en Intelek, con `Credentials DWH`, `Apify Token` y la clave del modelo), la
    lanza como una ejecución COMPLETE: estima todo el coste (Apify y modelo, contando como lead cada
    resultado posible) y, por encima del umbral o con el extracto antiguo, espera en `NEEDS_APPROVAL` hasta
-   que se aprueba en Intelek (`biz_run_approval`, con el `run_…` de la COMPLETE). Después `PHASE_A_RUNNING`,
+   que se aprueba y se continúa desde la línea de comandos (`approve-extract` o `approve-cost`, y `resume`, con el `run_…` de la COMPLETE). Después `PHASE_A_RUNNING`,
    `AWAITING_BATCHES` en modo lote, `PHASE_B_RUNNING` y `CLOSED`, todo con el mismo `run_…`; `poll()` la
    lleva de un estado al siguiente. A mano: `complete --country … --areas … --terms … [--mode …]`.
    **Tarea Capture de Intelek** (`leadgen.capture`, con `Credentials DWH` y `Apify Token`): solo pide país, región y subregión (una, por su nombre). Lo demás sale de la configuración: los
@@ -29,7 +29,7 @@ lista). Necesita la VPN y el `.env`.
    y `subdivide_default`, perfil POOL_SPECIALIST. Lanza una ejecución CAPTURE: busca, filtra, cruza con
    clientes y se para ahí. Deja una fila de la tanda en `biz_capture_batch`, con
    `val_enrich = No`, y los leads pendientes hasta que Sales Ops marca la tanda y lanza la tarea Enrich (paso 3). Por encima del umbral de coste (solo Apify) o con el extracto
-   antiguo espera en `NEEDS_APPROVAL`; una vez aprobada, la continúa `poll()`.
+   antiguo espera en `NEEDS_APPROVAL` hasta que se aprueba y se continúa desde la línea de comandos: `approve-extract RUN` o `approve-cost RUN --amount USD`, y `resume RUN`. `poll()` no la continúa.
 2. **Categorías nuevas**: revisar `lgn_v_category_pending` y clasificarlas en `biz_cfg_category_rule`;
    cuentan desde la siguiente ejecución (o `reprocess`, gratis).
 3. **Enriquecimiento**: `enrich --capture-batch cb_… [--mode AUTO|BATCH|DIRECT] [--max-leads N] [--only-marked]`.

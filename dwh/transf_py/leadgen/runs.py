@@ -99,21 +99,14 @@ def new_requests(store) -> list[dict]:
 
 
 def to_continue(store) -> list[dict]:
-    """The runs the orchestrator continues by itself (DT.9.1, DT.9.4), oldest first: waiting in NEEDS_APPROVAL
-    with an approval written in Intelek since it stopped (biz_run_approval; resume checks it is enough),
-    waiting for the model's batches (AWAITING_BATCHES), or a COMPLETE run in one of its phases. The capture
-    and enrichment of a COMPLETE run (parent_run_id) are left to it."""
+    """The runs the orchestrator continues by itself (DT.9.4), oldest first: waiting for the model's batches
+    (AWAITING_BATCHES), or a COMPLETE run in one of its phases. The capture and enrichment of a COMPLETE run
+    (parent_run_id) are left to it. A run in NEEDS_APPROVAL is not here: it is approved and resumed from the
+    command line (approve-cost / approve-extract, then resume)."""
     rows = store.select("pipeline_run")
-    states = current_states(rows)
     children = {r["run_id"] for r in rows if json.loads(r.get("request_json") or "{}").get("parent_run_id")}
-    last_approval: dict[str, object] = {}
-    for a in store.select("biz_run_approval"):
-        if a["run_id"] not in last_approval or a["inserted_at"] > last_approval[a["run_id"]]:
-            last_approval[a["run_id"]] = a["inserted_at"]
-    out = [r for r in states.values() if r["run_id"] not in children and (
-           r["state"] in ("AWAITING_BATCHES", "PHASE_A_RUNNING", "PHASE_B_RUNNING")
-           or (r["state"] == "NEEDS_APPROVAL" and r["run_id"] in last_approval
-               and last_approval[r["run_id"]] >= r["inserted_at"]))]
+    out = [r for r in current_states(rows).values() if r["run_id"] not in children
+           and r["state"] in ("AWAITING_BATCHES", "PHASE_A_RUNNING", "PHASE_B_RUNNING")]
     return sorted(out, key=lambda r: r["inserted_at"])
 
 

@@ -19,7 +19,7 @@ upload files, everything is launched from here and the results are read in the l
     python leadgen.py approve-extract RUN_ID                    # a capture without a recent customer extract
     python leadgen.py resume RUN_ID                             # approvals given, or batches finished
     python leadgen.py complete --country AT --areas AT-501 --terms Poolbau   # COMPLETE run (DT.9.4), as Intelek requests it
-    python leadgen.py poll [--loop]   # biz_run_request rows, COMPLETE runs' 2nd phase, approved runs, batches
+    python leadgen.py poll [--loop]   # biz_run_request rows, COMPLETE runs' 2nd phase, batches
     python leadgen.py cancel RUN_ID                             # a run left unfinished: frees its areas / batch
     python leadgen.py review --capture-batch cb_…               # leads To review
     python leadgen.py reject --capture-batch cb_… --business-id N --reason KA_CHAIN
@@ -239,7 +239,7 @@ def _credentials(credentials_dwh=None, apify_token=None, openai_api_key=None, an
 
 
 def poll(credentials_dwh=None, apify_token=None, openai_api_key=None, anthropic_api_key=None) -> list[dict]:
-    """One pass of the orchestrator (DT.9.1, DT.9.4): new requests, COMPLETE runs' second phase, approved runs and,
+    """One pass of the orchestrator (DT.9.1, DT.9.4): new requests, COMPLETE runs' second phase and,
     every batch_poll_interval_min, the model's batches. For Intelek to schedule every run_request_poll_interval_s."""
     import fcntl
     import time
@@ -348,7 +348,7 @@ def enrich(country: str | None = None, profile: str | None = None, llm_mode: str
            credentials_dwh=None, openai_api_key=None, anthropic_api_key=None) -> list[dict]:
     """2. Enrichment of the capture batches Sales Ops marked val_enrich = Yes in biz_capture_batch, without the leads
     they excluded (the client's, 16-12-2026): one run per country that has marks (or only `country`). Above the cost threshold
-    a run waits in NEEDS_APPROVAL; poll continues it once approved."""
+    a run waits in NEEDS_APPROVAL until approve-cost and resume (command line)."""
     from leadgen import domain as D
     from leadgen.steps.common import batch_leads
     _credentials(credentials_dwh, None, openai_api_key or _runner_value("openai_api_key"),
@@ -379,7 +379,8 @@ def capture(country: str | None = None, region: str | None = None, subregion: st
     enrichment until Sales Ops marks the batch and launches `enrich` (the client's, 16-12-2026). Intelek gives Country,
     Region and Subregion; the rest comes from the configuration: the active pre-selected search terms,
     default_max_places_per_search and subdivide_default (run parameters), profile POOL_SPECIALIST. Above the cost
-    threshold, or with an old customer extract, the run waits in NEEDS_APPROVAL; poll continues it once approved."""
+    threshold, or with an old customer extract, the run waits in NEEDS_APPROVAL until it is
+    approved and resumed from the command line (approve-extract / approve-cost, resume)."""
     from leadgen.steps.capture import CaptureRequest, run_capture
     _credentials(credentials_dwh, apify_token or _runner_value("apify_token"))
     country = _one(country or _runner_value("country"), "Country")
@@ -476,8 +477,7 @@ def _launch(st, req: dict) -> dict:
 
 def poll_once(st, batches: bool = True) -> list[dict]:
     """What the orchestrator does by itself (DT.9.1, DT.9.4): launches every new request of biz_run_request,
-    carries every COMPLETE run through its phases, continues every run approved in Intelek and, with
-    `batches`, collects the model's batches."""
+    carries every COMPLETE run through its phases and, with `batches`, collects the model's batches."""
     done = []
     todo = [("request", r) for r in runs.new_requests(st)]
     todo += [("continue", r) for r in runs.to_continue(st)
@@ -589,7 +589,7 @@ def cmd(ns) -> int:
         show(_resume(st, runs.current_states(rows)[ns.run_id]))
         return 0
     if c == "poll":
-        # DT.9.1: new requests and approvals every run_request_poll_interval_s; DT.9.4: the model's batches
+        # DT.9.1: new requests every run_request_poll_interval_s; DT.9.4: the model's batches
         # every batch_poll_interval_min. One pass, or --loop to keep doing it.
         import time
         last_batches = 0.0
@@ -740,7 +740,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--max-leads", type=int); s.add_argument("--reread", action="store_true")
     s.add_argument("--only-marked", action="store_true", help="only the batches marked enrich = Yes in Intelek")
     s = sub.add_parser("resume"); s.add_argument("run_id")
-    s = sub.add_parser("poll", help="launch the requests of biz_run_request, continue approved runs, collect batches")
+    s = sub.add_parser("poll", help="launch the requests of biz_run_request, carry on COMPLETE runs, collect batches")
     s.add_argument("--loop", action="store_true", help="repeat every run_request_poll_interval_s")
     s = sub.add_parser("cancel"); s.add_argument("run_id")
     s = sub.add_parser("approve-cost"); s.add_argument("run_id")
