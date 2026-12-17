@@ -85,8 +85,9 @@ Código: [steps/capture.py](../dwh/transf_py/leadgen/steps/capture.py).
 El resultado es un **lote de captación** (`cb_…`) con una estimación del coste del paso siguiente,
 calculada con la misma fórmula que usa el enriquecimiento (`cost.enrich_estimate`).
 
-Antes de capturar se comprueba el extracto de clientes del país: sin extracto, o con más de 7 días, la
-captación necesita una aprobación (definición v3.3, DT.5.1.3). También se estima el coste de Apify antes de
+Antes de capturar se comprueba el extracto de clientes del país: sin extracto, la captación
+necesita una aprobación; con más de 7 días sigue, con un aviso en el resultado (la definición v3.3, DT.5.1.3, la
+bloquea en los dos casos). También se estima el coste de Apify antes de
 llamar (consultas × tope × precio por ficha); por encima de `cost_approval_threshold_usd` necesita una
 aprobación de al menos la estimación. Sin ellas, la ejecución espera en `NEEDS_APPROVAL` sin gastar nada
 (DT.9.2) hasta `approve-extract` o `approve-cost` y `resume`. Se pueden dar al lanzarla

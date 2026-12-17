@@ -16,7 +16,8 @@ Estado: **Hecho** (ya en el código o la configuración), **Propuesto** (nuestro
 |---|---|---|
 | La zona se envía como contorno del mapa, no por nombre | Hecho | Por nombre, el actor devuelve 0 fichas |
 | Captación y enriquecimiento son dos ejecuciones separadas | Hecho | El modelo en lote puede tardar horas |
-| Coste alto, o extracto de clientes antiguo o inexistente: además de aprobarse mientras la captación espera en `NEEDS_APPROVAL` (como dice la definición), se puede aprobar al lanzarla (`--approve-cost`, `--approve-stale-extract`) | Hecho (02-12) | Quien lanza la captación suele ser quien la aprueba: así no hace falta un `resume` |
+| Coste alto, o extracto de clientes inexistente: además de aprobarse mientras la captación espera en `NEEDS_APPROVAL` (como dice la definición), se puede aprobar al lanzarla (`--approve-cost`, `--approve-stale-extract`) | Hecho (02-12) | Quien lanza la captación suele ser quien la aprueba: así no hace falta un `resume` |
+| Un extracto de clientes de más de 7 días no para la captación: sigue y avisa en el mensaje de la ejecución («some leads may already be customers»). La definición (DT.5) la bloquea salvo aprobación | Hecho (17-12-2026) | El extracto llega una vez al mes y vale 7 días: la captación estaría parada unas tres semanas de cada cuatro, y el flujo de Intelek no tiene paso de aprobación. Riesgo: un cliente dado de alta después del extracto puede salir como lead; Sales Ops lo rechaza |
 | Un mismo idioma del actor para todas las búsquedas (Suiza francesa e italiana) | Por comprobar | Las categorías de TWP solo están en alemán |
 
 ### 2. Filtro de relevancia
@@ -33,7 +34,7 @@ Estado: **Hecho** (ya en el código o la configuración), **Propuesto** (nuestro
 | Cambio | Estado | Por qué |
 |---|---|---|
 | El motivo del cruce está en inglés | Hecho | La DataApp y Salesforce están en inglés |
-| Identificadores de las sociedades de Fluidra; extractos de AT y CH más recientes | Preguntado (19-11) | Sin ellos, falta una señal y hay que aprobar extractos antiguos |
+| Identificadores de las sociedades de Fluidra; extractos de AT y CH más recientes | Preguntado (19-11) | Sin ellos, falta una señal y la captación avisa de que el extracto es antiguo |
 | Nueva señal `NAME_CONTAINED` [PROPUESTA]: si el nombre del cliente tiene al menos dos palabras distintivas, todas están en el nombre del lead y coincide el código postal o la ciudad, es cliente sin pasar por el modelo. Si no, no hace nada (ni candidato) | Hecho (30-11) | La primera versión (una palabra bastaba y sin misma zona iba de candidato) marcó como clientes a jardineros por «Gartengestaltung» o «Landschaftsbau»: el recruce no llama al modelo y un candidato sin respuesta cuenta como cliente. «Max und Michi - Poolbau» (Rosenheim) salió como lead siendo el cliente 500113022 «MAX UND MICHI» (83101): la palabra «Poolbau» bajaba la similitud a 76, por debajo de 85, y no llegaba ni al modelo |
 
 ### 4. Rastreo de la web
@@ -131,9 +132,9 @@ Sin cambios sobre la definición.
 - "Lote de captación" es `capture_batch`; "lote" del proveedor es el envío en modo BATCH (`llm_batch`).
 - El Excel de inputs es la entrada versionada de cada carga (`seed_version`); después manda Intelek. Una
   semilla nunca pisa una clave editada; pisar exige `--overwrite` y queda en `ops.seed_load`.
-- Extracto de clientes (definición v3.3, DT.5.1.3): sin extracto del país, o con más de 7 días, la captación
+- Extracto de clientes (definición v3.3, DT.5.1.3): sin extracto del país, la captación
   espera en `NEEDS_APPROVAL` hasta una aprobación `STALE_CUSTOMER_EXTRACT` (`approve-extract RUN` y
-  `resume RUN`, o `--approve-stale-extract` al lanzarla). Sin extracto, el cruce se omite con aviso.
+  `resume RUN`, o `--approve-stale-extract` al lanzarla). Sin extracto, el cruce se omite con aviso. Con más de 7 días, solo avisa (desde el 17-12-2026).
 - Validación: como en DT.8.1, `approve-rest` (guardar) aprueba el resto del lote; con `--no` solo muestra el recuento (desde el 09-12-2026; antes exigía `--yes`). Un aprobado
   vuelve a Pending con `reopen` mientras no se exporta (o su exportación se confirmó FAILED).
 - Un lead que pasa a revisión sin el modelo (sin web y sin candidatos de cliente) también se puntúa, para
@@ -171,7 +172,7 @@ Sin cambios sobre la definición.
 | Tabla subregión → comercial | Fluidra | Columna Owner | Propietario por defecto por país |
 | Fichero de estados de Salesforce: cabeceras y valores exactos (`SF_STATUS_IN`, `SF_REASON_IN` [PROPUESTA]) y quién lo deja cada mes | Fluidra, quien lleve el Salesforce nuevo | Lectura correcta del fichero | Columnas y valores de la pestaña Salesforce status file del Excel v4 |
 | Valores de Salesforce: Lead Status, país, provincia, correo obligatorio | Fluidra | Formato final del fichero | `SF_LEAD_STATUS` NEW → New, `SF_COUNTRY` en inglés |
-| Extractos de clientes de BE y NL; de AT y CH, uno más reciente (los recibidos tienen más de 7 días) | Fluidra | Cruce en BE/NL; captar en AT y CH sin `--approve-stale-extract` | BE/NL: la captación necesita `approve-extract` y se hace sin cruce. AT, CH y DE: listados de TWP (`TWP_SHEET_*`) recibidos el 19-11 |
+| Extractos de clientes de BE y NL; de AT y CH, uno más reciente (los recibidos tienen más de 7 días) | Fluidra | Cruce en BE/NL; captar en AT y CH sin el aviso de extracto antiguo | BE/NL: la captación necesita `approve-extract` y se hace sin cruce. AT, CH y DE: listados de TWP (`TWP_SHEET_*`) recibidos el 19-11 |
 | Build del actor de Apify y prueba de idioma | Prenomics | Fijar `apify_actor_build`, `apify_language` | `0.14.793` [PROPUESTA], la build contra la que se comprobaron los campos de entrada; idioma por subregión |
 | Identificadores de las sociedades de Fluidra | Fluidra | Señal FLUIDRA_ENTITY | `fluidra_entity_ids` vacío |
 | Intelek: escribir el usuario conectado en `requested_by`, `approved_by` y `reviewed_by` (en el Insight Generator no escribe `reviewed_at`); descarga de ficheros; mapas. Enviado el 10-12-2026 | Intelek | Quién pide, aprueba y valida | Línea de comandos |

@@ -16,7 +16,7 @@ upload files, everything is launched from here and the results are read in the l
     python leadgen.py enrich --capture-batch cb_… [--mode AUTO|BATCH|DIRECT] [--max-leads N] [--reread]
     python leadgen.py enrich --only-marked --country AT          # every batch marked enrich = Yes (Intelek's ENRICH)
     python leadgen.py approve-cost RUN_ID --amount 25          # then: python leadgen.py resume RUN_ID
-    python leadgen.py approve-extract RUN_ID                    # a capture without a recent customer extract
+    python leadgen.py approve-extract RUN_ID                    # a capture without a customer extract
     python leadgen.py resume RUN_ID                             # approvals given, or batches finished
     python leadgen.py complete --country AT --areas AT-501 --terms Poolbau   # COMPLETE run (DT.9.4), as Intelek requests it
     python leadgen.py poll [--loop]   # biz_run_request rows, COMPLETE runs' 2nd phase, batches
@@ -379,8 +379,8 @@ def capture(country: str | None = None, region: str | None = None, subregion: st
     enrichment until Sales Ops marks the batch and launches `enrich` (the client's, 16-12-2026). Intelek gives Country,
     Region and Subregion; the rest comes from the configuration: the active pre-selected search terms,
     default_max_places_per_search and subdivide_default (run parameters), profile POOL_SPECIALIST. Above the cost
-    threshold, or with an old customer extract, the run waits in NEEDS_APPROVAL until it is
-    approved and resumed from the command line (approve-extract / approve-cost, resume)."""
+    threshold, or without any customer extract, the run waits in NEEDS_APPROVAL until it is
+    approved and resumed from the command line (approve-extract / approve-cost, resume). An old extract only warns."""
     from leadgen.steps.capture import CaptureRequest, run_capture
     _credentials(credentials_dwh, apify_token or _runner_value("apify_token"))
     country = _one(country or _runner_value("country"), "Country")
@@ -721,7 +721,7 @@ def parser() -> argparse.ArgumentParser:
                                                      "Apify calls it already paid for are reused")
     s.add_argument("--subdivide", action="store_true")
     s.add_argument("--approve-stale-extract", action="store_true",
-                   help="run although the customer extract is older than customer_extract_max_age_days")
+                   help="run although the country has no customer extract (no customer match)")
     s.add_argument("--approve-cost", type=float, metavar="USD",
                    help="approve an Apify estimate above cost_approval_threshold_usd (at least the estimate)")
     s = sub.add_parser("complete", help="a COMPLETE run (DT.9.4): capture now, poll enriches its batch when it closes")
@@ -732,7 +732,7 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("import-list"); s.add_argument("file"); s.add_argument("--country", required=True)
     s.add_argument("--profile", default="POOL_SPECIALIST")
     s.add_argument("--approve-stale-extract", action="store_true",
-                   help="run although the customer extract is older than customer_extract_max_age_days")
+                   help="run although the country has no customer extract (no customer match)")
     s.add_argument("--approve-cost", type=float, metavar="USD", help="approve an Apify estimate above the threshold")
     s = sub.add_parser("enrich"); s.add_argument("--capture-batch")
     s.add_argument("--country"); s.add_argument("--profile", default="POOL_SPECIALIST")

@@ -9,7 +9,8 @@ lista). Necesita la VPN y el `.env`.
    `capture-areas --country AT --areas AT-501,AT-502 --terms Poolbau,Poolshop [--max-places 50] [--subdivide]`.
    Cada zona se envía a Apify como su contorno oficial (cargado con `load-geo`); una zona sin contorno
    hace fallar la captación antes de gastar. Devuelve la tanda (`cb_…`), encontrados, excluidos y la estimación del enriquecimiento.
-   Si el país no tiene extracto de clientes o tiene más de 7 días, o si la estimación de Apify (consultas ×
+   Con un extracto de clientes de más de 7 días la captación sigue y lo avisa en su mensaje (`lgn_v_run_summary`): algún lead puede ser ya cliente.
+   Si el país no tiene ningún extracto, o si la estimación de Apify (consultas ×
    tope × precio por ficha) supera `cost_approval_threshold_usd`, la captación queda en `NEEDS_APPROVAL`
    sin gastar nada: `approve-extract RUN` o `approve-cost RUN --amount USD` (al menos la estimación), y
    después `resume RUN`. También se puede aprobar al lanzarla, con `--approve-stale-extract` o
@@ -20,7 +21,7 @@ lista). Necesita la VPN y el `.env`.
    **Desde Intelek** (DT.9.1): la petición se escribe en `biz_run_request` (`run_type` COMPLETE, país,
    perfil, términos, zonas, tope, subdividir, modo del modelo) y `poll()`, programado cada minuto (en Intelek, con `Credentials DWH`, `Apify Token` y la clave del modelo), la
    lanza como una ejecución COMPLETE: estima todo el coste (Apify y modelo, contando como lead cada
-   resultado posible) y, por encima del umbral o con el extracto antiguo, espera en `NEEDS_APPROVAL` hasta
+   resultado posible) y, por encima del umbral o sin extracto de clientes, espera en `NEEDS_APPROVAL` hasta
    que se aprueba y se continúa desde la línea de comandos (`approve-extract` o `approve-cost`, y `resume`, con el `run_…` de la COMPLETE). Después `PHASE_A_RUNNING`,
    `AWAITING_BATCHES` en modo lote, `PHASE_B_RUNNING` y `CLOSED`, todo con el mismo `run_…`; `poll()` la
    lleva de un estado al siguiente. A mano: `complete --country … --areas … --terms … [--mode …]`.
@@ -28,8 +29,8 @@ lista). Necesita la VPN y el `.env`.
    términos activos marcados pre-seleccionados del país, `default_max_places_per_search`
    y `subdivide_default`, perfil POOL_SPECIALIST. Lanza una ejecución CAPTURE: busca, filtra, cruza con
    clientes y se para ahí. Deja una fila de la tanda en `biz_capture_batch`, con
-   `val_enrich = No`, y los leads pendientes hasta que Sales Ops marca la tanda y lanza la tarea Enrich (paso 3). Por encima del umbral de coste (solo Apify) o con el extracto
-   antiguo espera en `NEEDS_APPROVAL` hasta que se aprueba y se continúa desde la línea de comandos: `approve-extract RUN` o `approve-cost RUN --amount USD`, y `resume RUN`. `poll()` no la continúa.
+   `val_enrich = No`, y los leads pendientes hasta que Sales Ops marca la tanda y lanza la tarea Enrich (paso 3). Con el extracto antiguo sigue, con un aviso. Por encima del umbral de coste (solo Apify) o sin ningún
+   extracto espera en `NEEDS_APPROVAL` hasta que se aprueba y se continúa desde la línea de comandos: `approve-extract RUN` o `approve-cost RUN --amount USD`, y `resume RUN`. `poll()` no la continúa.
 2. **Categorías nuevas**: revisar `lgn_v_category_pending` y clasificarlas en `biz_cfg_category_rule`;
    cuentan desde la siguiente ejecución (o `reprocess`, gratis).
 3. **Enriquecimiento**: `enrich --capture-batch cb_… [--mode AUTO|BATCH|DIRECT] [--max-leads N] [--only-marked]`.

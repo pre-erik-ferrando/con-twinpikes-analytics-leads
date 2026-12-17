@@ -205,11 +205,26 @@ def test_overlapping_area_is_rejected_while_running(store):
         _capture(store)
 
 
-def test_stale_extract_blocks(store, tmp_path):
+def test_stale_extract_only_warns(store, tmp_path):
+    """The client's flow (17-12-2026): an old customer list does not stop the capture; its message says so."""
     _customers(store, tmp_path)
     store.advance(days=40)
     ctx, s = _capture(store, approve_stale_extract=False)
-    assert ctx.state == "NEEDS_APPROVAL" and "days old" in s["needs_approval"]
+    assert ctx.state == "CLOSED" and "40 days old" in s["warning"]
+    assert not store.select("biz_run_approval", {"run_id": ctx.run_id})
+    closed = store.select("pipeline_run", {"run_id": ctx.run_id, "state": "CLOSED"})[0]
+    assert json.loads(closed["message"])["warning"] == s["warning"]
+
+
+def test_a_recent_extract_does_not_warn(store, tmp_path):
+    _customers(store, tmp_path)
+    ctx, s = _capture(store, approve_stale_extract=False)
+    assert ctx.state == "CLOSED" and "warning" not in s
+
+
+def test_capture_without_any_extract_waits_for_approval(store):
+    ctx, s = _capture(store, approve_stale_extract=False)
+    assert ctx.state == "NEEDS_APPROVAL" and "no customer extract" in s["needs_approval"]
 
 
 def test_profile_without_rules_cannot_enrich(store):
@@ -251,9 +266,7 @@ def test_review_without_model_is_scored_in_batch_mode(store):
     assert s["scored"] == 2
 
 
-def test_stale_extract_can_be_approved_with_the_request(store, tmp_path):
-    _customers(store, tmp_path)
-    store.advance(days=40)
+def test_a_missing_extract_can_be_approved_with_the_request(store):
     ctx, _ = run_capture(store, FakeCapturer(ITEMS[:1]),
                          CaptureRequest("AT", "POOL_SPECIALIST", ["AT-501"], ["Poolbau"], "boss", 20,
                                         approve_stale_extract=True))

@@ -7,7 +7,7 @@ run_id. It does its work with the engine's capture and enrichment, as two runs o
 their request), given the COMPLETE run's approvals so they never stop on their own:
 
 - start: snapshot, precheck, customer extract age and the estimate of the whole run (Apify + model, DT.9.5);
-  above cost_approval_threshold_usd, or with an old extract, it waits in NEEDS_APPROVAL;
+  above cost_approval_threshold_usd, or without a customer extract, it waits in NEEDS_APPROVAL;
 - phase A: capture, filter, first match, then the enrichment's crawl, preparation and sending to the model;
 - AWAITING_BATCHES while the model works in BATCH mode;
 - phase B: collection, second match, score; CLOSED.
@@ -25,9 +25,9 @@ from dataclasses import dataclass
 
 from .. import cost, llm, runs
 from ..config import precheck
-from ..state import RunContext, customer_index, extract_age_days, resume_context
+from ..state import RunContext, resume_context
 from ..store import ENGINE_VIEWS
-from .capture import (CaptureRequest, RunFailed, _extract_problem, _queries, _running_areas, resume_capture,
+from .capture import (CaptureRequest, RunFailed, _queries, _running_areas, extract_check, resume_capture,
                       run_capture)
 from .enrich import EnrichRequest, resume_enrich, run_enrich
 
@@ -123,9 +123,7 @@ def _missing(store, ctx: RunContext, cfg) -> list[str]:
     the estimate if it is above the threshold (DT.9.5)."""
     amount, extract_ok = _approvals(store, ctx.run_id)
     out = []
-    _, extracts = customer_index(store, ctx.country)
-    problem = _extract_problem(extract_age_days(extracts, ctx.country, store.now()),
-                               cfg.param("customer_extract_max_age_days"), ctx.country)
+    problem, _ = extract_check(store, cfg, ctx.country)
     if problem and not extract_ok:
         out.append(f"{problem}: approve-extract {ctx.run_id}")
     est = _estimate(store, ctx.run_id)

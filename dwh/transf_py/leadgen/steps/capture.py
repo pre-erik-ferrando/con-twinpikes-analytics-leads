@@ -38,7 +38,7 @@ class CaptureRequest:
     subdivide: bool = False
     import_rows: list[dict] = field(default_factory=list)     # IMPORT_LIST only
     import_file_id: str | None = None
-    approve_stale_extract: bool = False                        # audited override of the extract-age block
+    approve_stale_extract: bool = False                        # audited override of the block without an extract
     approve_cost_usd: float | None = None                      # Apify estimate approved with the request
     retry_of: str | None = None                                # a FAILED/CANCELLED capture: reuse its paid calls
     request_id: str | None = None                              # the biz_run_request row it comes from
@@ -94,32 +94,35 @@ def start(store, run_type: str, req: CaptureRequest) -> tuple[RunContext, object
         c = conflicts[0]
         _fail(ctx, f"area {c.area_id} overlaps {c.other_area_id} of run {c.run_id}, still in progress")
 
-    # Customer extract age (definition v3.3 DT.5): block above customer_extract_max_age_days unless approved.
-    _, extracts = customer_index(store, req.country)
-    age = extract_age_days(extracts, req.country, store.now())
-    max_age = cfg.param("customer_extract_max_age_days")
-    warn_age = cfg.param("customer_extract_warn_age_days")       # optional; not in the definition
-    # No extract at all needs the approval too (DT.5.1.3: a run needs a recent one). Without it the run
-    # waits in NEEDS_APPROVAL (DT.9.2); --approve-stale-extract gives it with the request.
+    # Customer extract (definition v3.3 DT.5). An old one only warns (the client's flow, 17-12-2026: a capture launched
+    # from Intelek never stops for it). With none at all there is no customer match: the run waits in NEEDS_APPROVAL
+    # (DT.9.2) unless the approval comes with the request (--approve-stale-extract).
     ctx.needs_approval = []                                              # type: ignore[attr-defined]
-    problem = _extract_problem(age, max_age, req.country)
+    problem, warning = extract_check(store, cfg, req.country)
+    if warning:
+        ctx.log.append(f"warning: {warning}")
     if problem:
         if req.approve_stale_extract:
             store.insert("biz_run_approval", [{"run_id": ctx.run_id, "approval_type": "STALE_CUSTOMER_EXTRACT",
                                                "approved_by": req.requested_by, "comment": problem}])
-            ctx.log.append(f"warning: {problem}; approved by {req.requested_by}"
-                           + (": customer match skipped" if age is None else ""))
+            ctx.log.append(f"warning: {problem}; approved by {req.requested_by}: customer match skipped")
         else:
             ctx.needs_approval.append(f"{problem}: approve-extract {ctx.run_id}")
-    elif warn_age is not None and age > warn_age:
-        ctx.log.append(f"warning: customer extract of {req.country} is {age:.0f} days old")
     return ctx, cfg
 
 
-def _extract_problem(age: float | None, max_age: float, country: str) -> str | None:
+def extract_check(store, cfg, country: str) -> tuple[str | None, str | None]:
+    """(problem, warning) of the country's customer extract: none at all needs an approval; one older than
+    customer_extract_max_age_days only warns."""
+    _, extracts = customer_index(store, country)
+    age = extract_age_days(extracts, country, store.now())
     if age is None:
-        return f"no customer extract for {country}"
-    return f"customer extract of {country} is {age:.0f} days old (> {max_age})" if age > max_age else None
+        return f"no customer extract for {country}", None
+    max_age = cfg.param("customer_extract_max_age_days")
+    if age > max_age:
+        return None, (f"the customer list of {country} is {age:.0f} days old (> {max_age}): "
+                      "some leads may already be customers")
+    return None, None
 
 
 def _hold(ctx: RunContext) -> dict:
@@ -130,14 +133,12 @@ def _hold(ctx: RunContext) -> dict:
 
 
 def missing_approvals(ctx: RunContext, cfg) -> list[str]:
-    """What a waiting capture still needs: the extract approval if the extract is still missing or old, and
+    """What a waiting capture still needs: the extract approval if there is still no extract, and
     a COST approval of at least the Apify estimate if it is above the threshold."""
     store = ctx.store
     approvals = store.select("biz_run_approval", {"run_id": ctx.run_id})
     out = []
-    _, extracts = customer_index(store, ctx.country)
-    problem = _extract_problem(extract_age_days(extracts, ctx.country, store.now()),
-                               cfg.param("customer_extract_max_age_days"), ctx.country)
+    problem, _ = extract_check(store, cfg, ctx.country)
     if problem and not any(a["approval_type"] == "STALE_CUSTOMER_EXTRACT" for a in approvals):
         out.append(f"{problem}: approve-extract {ctx.run_id}")
     est = sum(float(r["amount_usd"]) for r in store.select("cost_ledger", {"run_id": ctx.run_id})
@@ -328,7 +329,8 @@ def evaluate_capture(ctx: RunContext, cfg, business_ids: set[int], source: str, 
                "excluded_by_filter": len(views) - len(included),
                "excluded_as_customer": sum(1 for b in included if matches[b].outcome == "CUSTOMER"),
                "pending_enrichment": len(to_enrich), "enrichment_estimate_usd": est}
-    return summary
+    _, warning = extract_check(store, cfg, ctx.country)
+    return {"warning": warning, **summary} if warning else summary      # first in the run's message (lgn_v_run_summary)
 
 
 def batch_row(ctx: RunContext, cfg, views: dict, area_ids: list[str]) -> None:
