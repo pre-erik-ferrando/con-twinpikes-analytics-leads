@@ -347,6 +347,7 @@ dwh/transf_py/leadgen/
 ├── config, state, runs         configuración vigente e instantánea; estado actual; estados y bloqueos
 ├── store                       ClickHouse ↔ memoria; nombres lógicos ↔ físicos
 ├── ddl                         el contrato de todas las tablas
+├── redact                      ningún secreto en errores, pantalla o base de datos: sale ***
 ├── loaders, seed_loader        extractos de clientes, estados de Salesforce, límites, listas propias; seeds y Excel
 ├── geo_convert                 límites de DE y CH (GeoPackage) a GeoJSON en lon/lat
 └── seeds/                      nuestros valores de configuración (CSV)

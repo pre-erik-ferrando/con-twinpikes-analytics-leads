@@ -40,7 +40,7 @@ def input_schema(tok: str, build: str) -> dict | None:
     """The actor's input schema for a build tag/number (default: 'latest'). Free API call."""
     r = requests.get(f"{apify.API}/acts/{apify.ACTOR_ID}/builds/default" if build == "latest"
                      else f"{apify.API}/acts/{apify.ACTOR_ID}/builds/{build}",
-                     params={"token": tok}, timeout=60)
+                     headers={"Authorization": f"Bearer {tok}"}, timeout=60)
     if r.status_code != 200:
         print(f"  could not read build {build!r}: HTTP {r.status_code}")
         return None

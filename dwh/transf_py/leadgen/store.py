@@ -16,7 +16,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, Protocol
 
-from . import ddl
+from . import ddl, redact
 from . import domain as D
 
 
@@ -47,7 +47,7 @@ def _prepare(table: ddl.Table, rows: Iterable[dict]) -> list[dict]:
     """Validates closed domains and column names, and resolves defaults the way the server would:
     a column with a DEFAULT that no row gives (inserted_at, loaded_at…) is left out of the insert; a
     NULL in a non-Nullable column with a literal DEFAULT becomes that default (a NULL would be rejected)."""
-    rows = list(rows)
+    rows = redact.values(list(rows))
     ddl.validate_domains({table.name: rows})
     for r in rows:
         unknown = set(r) - set(table.names)
@@ -91,7 +91,7 @@ def _update_values(table: ddl.Table, row: int, values: dict) -> dict:
     if bad:
         raise KeyError(f"{table.name}: cannot update {sorted(bad)}")
     ddl.validate_domains({table.name: [values]})
-    return values
+    return redact.values([values])[0]
 
 
 def _to_physical(table: ddl.Table, name: str, value):
@@ -295,8 +295,7 @@ class ClickHouseStore:
         for i in range(0, len(items), 1000):
             part = items[i:i + 1000]
             cols = list(part[0][1])
-            for row, v in part:
-                _update_values(t, row, v)
+            part = [(row, _update_values(t, row, v)) for row, v in part]
             if any("Nullable(" not in t.col(c).type for c in cols) or any(list(v) != cols for _, v in part):
                 raise ValueError(f"{table}: update_each takes the same Nullable columns for every row")
             params = {"rows": [int(row) for row, _ in part]}

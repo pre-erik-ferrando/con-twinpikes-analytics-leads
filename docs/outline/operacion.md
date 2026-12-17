@@ -113,3 +113,11 @@ y sigue con una sección por empresa: ficha de Google,
 filtro, cliente de Fluidra según Google, rastreo de la web, cliente según la web, modelo, segunda
 comprobación (leads VALID y REVIEW con contenido: SÍ o NO y el motivo) y puntuación.
 `traces/` no se versiona porque tiene datos de clientes.
+
+## Secretos
+
+Ningún secreto sale en un error, en pantalla ni en la base de datos: `redact.py` lo cambia por `***` (desde el 17-12-2026,
+cuando la contraseña de un secreto mal puesto salió en un error de Intelek y en `pipeline_run`). Los secretos van en
+cabeceras, nunca en una URL. Las pruebas (`test_redact.py`, en cada push) fallan si el código pone uno en una URL o
+si hay alguno escrito en el repositorio. En Intelek, cada secreto lleva una clave propia del proyecto, nunca el
+usuario y la contraseña de una persona.

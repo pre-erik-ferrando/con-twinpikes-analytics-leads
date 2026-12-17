@@ -9,7 +9,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from . import ddl, runs
+from . import ddl, redact, runs
 from .config import Config
 from .identity import pick_master, resolve_alias
 from .matching import Customer, CustomerIndex
@@ -45,6 +45,7 @@ class RunContext:
 
     def set_state(self, state: str, message: str | None = None, request: dict | None = None) -> None:
         runs.check_transition(self.state, state)
+        message = redact.mask(message)
         self.store.insert("pipeline_run", [{
             "run_id": self.run_id, "run_type": self.run_type, "state": state, "country": self.country,
             "profile": self.profile, "capture_batch_id": self.capture_batch_id, "snapshot_id": self.snapshot_id,

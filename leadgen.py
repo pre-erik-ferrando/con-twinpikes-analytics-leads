@@ -45,6 +45,7 @@ import argparse
 import getpass
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -87,7 +88,7 @@ def _ensure_dependencies() -> None:
 
 _ensure_dependencies()
 
-from leadgen import ddl, runs, seed_loader  # noqa: E402
+from leadgen import ddl, redact, runs, seed_loader  # noqa: E402
 from leadgen import loaders  # noqa: E402
 from leadgen.config import precheck  # noqa: E402
 from leadgen.state import RunContext  # noqa: E402
@@ -123,7 +124,7 @@ def user(ns) -> str:
 
 
 def show(obj) -> None:
-    print(json.dumps(obj, indent=2, ensure_ascii=False, default=str))
+    print(redact.mask(json.dumps(obj, indent=2, ensure_ascii=False, default=str)))
 
 
 def _cfg(st, country, profile="POOL_SPECIALIST"):
@@ -233,6 +234,12 @@ def _api_key(name: str, value) -> str | None:
 def _credentials(credentials_dwh=None, apify_token=None, openai_api_key=None, anthropic_api_key=None) -> None:
     """Intelek's credentials into the environment (what is already set wins), then `.env` for what is left."""
     import os
+    for label, value in (_runner_params() or {}).items():       # before anything can fail
+        names = [label, *(value if isinstance(value, dict) else ())]                # its label, or its fields
+        if any(re.search(r"token|key|password|secret|credential", str(n), re.I) for n in names):
+            redact.register(value)
+    for value in (credentials_dwh, apify_token, openai_api_key, anthropic_api_key):
+        redact.register(value)
     secret = credentials_dwh if credentials_dwh is not None else _runner_value("credentials_dwh")  # `Credentials DWH`
     if isinstance(secret, str) and secret.strip():
         try:
@@ -259,27 +266,28 @@ def _credentials(credentials_dwh=None, apify_token=None, openai_api_key=None, an
 def poll(credentials_dwh=None, apify_token=None, openai_api_key=None, anthropic_api_key=None) -> list[dict]:
     """One pass of the orchestrator (DT.9.1, DT.9.4): new requests, COMPLETE runs' second phase and,
     every batch_poll_interval_min, the model's batches. For Intelek to schedule every run_request_poll_interval_s."""
-    import fcntl
-    import time
-    _credentials(credentials_dwh, apify_token or _runner_value("apify_token"),
-                 openai_api_key or _runner_value("openai_api_key"),
-                 anthropic_api_key or _runner_value("anthropic_api_key"))
-    lock = open(ROOT / ".poll.lock", "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)        # a pass still running: this one does nothing
-    except BlockingIOError:
-        return [{"message": "a poll pass is still running"}]
-    st = store()
-    stamp = ROOT / ".last_batch_poll"
-    every = 60 * float(_cfg(st, None).param("batch_poll_interval_min", 15))
-    try:
-        last = float(stamp.read_text())
-    except (OSError, ValueError):
-        last = 0.0
-    batches = time.time() - last >= every
-    if batches:
-        stamp.write_text(str(time.time()))
-    return poll_once(st, batches)
+    with redact.errors():
+        import fcntl
+        import time
+        _credentials(credentials_dwh, apify_token or _runner_value("apify_token"),
+                     openai_api_key or _runner_value("openai_api_key"),
+                     anthropic_api_key or _runner_value("anthropic_api_key"))
+        lock = open(ROOT / ".poll.lock", "w")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)        # a pass still running: this one does nothing
+        except BlockingIOError:
+            return [{"message": "a poll pass is still running"}]
+        st = store()
+        stamp = ROOT / ".last_batch_poll"
+        every = 60 * float(_cfg(st, None).param("batch_poll_interval_min", 15))
+        try:
+            last = float(stamp.read_text())
+        except (OSError, ValueError):
+            last = 0.0
+        batches = time.time() - last >= every
+        if batches:
+            stamp.write_text(str(time.time()))
+        return poll_once(st, batches)
 
 
 def _runner_params() -> dict | None:
@@ -320,8 +328,9 @@ def save_validation(by: str | None = None, credentials_dwh=None) -> dict:
     """3. Save of the validation (DT.8.1): every lead still To review becomes Approved, in every capture batch (the
     client's, 15-12-2026: no batch to choose), and every decision new since the last save gets its date
     (lgn_f_validation.validated_at; the batch's last one is lgn_v_lead.dt_last_validated_at). Per batch from the command line: approve-rest --capture-batch."""
-    _credentials(credentials_dwh)
-    return _save_validation(store(), _who(by))
+    with redact.errors():
+        _credentials(credentials_dwh)
+        return _save_validation(store(), _who(by))
 
 
 def _save_validation(st, by: str, capture_batch: str | None = None) -> dict:
@@ -355,11 +364,12 @@ def _save_validation(st, by: str, capture_batch: str | None = None) -> dict:
 def export(capture_batch: str | None = None, out: str = "exports", by: str | None = None,
            credentials_dwh=None) -> dict:
     """4. Export of the batch's approved leads: the Salesforce file; they become Published."""
-    from leadgen.steps.export import run_export
-    capture_batch = _batch(capture_batch)
-    _credentials(credentials_dwh)
-    ctx, summary = run_export(store(), capture_batch, _who(by), Path(out))
-    return summary
+    with redact.errors():
+        from leadgen.steps.export import run_export
+        capture_batch = _batch(capture_batch)
+        _credentials(credentials_dwh)
+        ctx, summary = run_export(store(), capture_batch, _who(by), Path(out))
+        return summary
 
 
 def enrich(country: str | None = None, profile: str | None = None, llm_mode: str | None = None, by: str | None = None,
@@ -367,28 +377,29 @@ def enrich(country: str | None = None, profile: str | None = None, llm_mode: str
     """2. Enrichment of the capture batches Sales Ops marked val_enrich = Yes in biz_capture_batch, without the leads
     they excluded (the client's, 16-12-2026): one run per country that has marks (or only `country`). Above the cost threshold
     a run waits in NEEDS_APPROVAL until approve-cost and resume (command line)."""
-    from leadgen import domain as D
-    from leadgen.steps.common import batch_leads
-    _credentials(credentials_dwh, None, openai_api_key or _runner_value("openai_api_key"),
-                 anthropic_api_key or _runner_value("anthropic_api_key"))
-    st = store()
-    profile = profile or _runner_value("profile") or "POOL_SPECIALIST"
-    country = country or _runner_value("country")
-    out = []
-    for c in ([country] if country else D.COUNTRIES):
-        if not batch_leads(st, c, profile, only_marked=True):
-            out.append({"country": c, "message": "no batch marked Yes"}) if country else None
-            continue
-        try:
-            r = _start_enrich(st, None, _who(by), llm_mode or _runner_value("llm_mode") or "AUTO", only_marked=True,
-                              country=c, profile=profile)
-            out.append({"country": c, **{k: v for k, v in r.items() if k != "log"}})
-        except Exception as e:              # one country failing (its run is left FAILED) does not stop the others
-            out.append({"country": c, "error": f"{type(e).__name__}: {e}"})
-    failed = [r for r in out if "error" in r]
-    if failed:                              # Intelek shows the task as failed, with the reason
-        raise RuntimeError("; ".join(f"{r['country']}: {r['error']}" for r in failed))
-    return out or [{"message": "no batch marked Yes"}]
+    with redact.errors():
+        from leadgen import domain as D
+        from leadgen.steps.common import batch_leads
+        _credentials(credentials_dwh, None, openai_api_key or _runner_value("openai_api_key"),
+                     anthropic_api_key or _runner_value("anthropic_api_key"))
+        st = store()
+        profile = profile or _runner_value("profile") or "POOL_SPECIALIST"
+        country = country or _runner_value("country")
+        out = []
+        for c in ([country] if country else D.COUNTRIES):
+            if not batch_leads(st, c, profile, only_marked=True):
+                out.append({"country": c, "message": "no batch marked Yes"}) if country else None
+                continue
+            try:
+                r = _start_enrich(st, None, _who(by), llm_mode or _runner_value("llm_mode") or "AUTO", only_marked=True,
+                                  country=c, profile=profile)
+                out.append({"country": c, **{k: v for k, v in r.items() if k != "log"}})
+            except Exception as e:              # one country failing (its run is left FAILED) does not stop the others
+                out.append({"country": c, "error": redact.mask(f"{type(e).__name__}: {e}")})
+        failed = [r for r in out if "error" in r]
+        if failed:                              # Intelek shows the task as failed, with the reason
+            raise RuntimeError("; ".join(f"{r['country']}: {r['error']}" for r in failed))
+        return out or [{"message": "no batch marked Yes"}]
 
 
 def capture(country: str | None = None, region: str | None = None, subregion: str | None = None,
@@ -399,26 +410,27 @@ def capture(country: str | None = None, region: str | None = None, subregion: st
     default_max_places_per_search and subdivide_default (run parameters), profile POOL_SPECIALIST. Above the cost
     threshold, or without any customer extract, the run waits in NEEDS_APPROVAL until it is
     approved and resumed from the command line (approve-extract / approve-cost, resume). An old extract only warns."""
-    from leadgen.steps.capture import CaptureRequest, run_capture
-    _credentials(credentials_dwh, apify_token or _runner_value("apify_token"))
-    country = _one(country or _runner_value("country"), "Country")
-    region = _one(region or _runner_value("region"), "Region", required=False)
-    subregion = _one(subregion or _runner_value("subregion"), "Subregion")
-    st = store()
-    profile = "POOL_SPECIALIST"
-    cfg = _cfg(st, country, profile)
-    area = capture_area(cfg, country, region, subregion)
-    terms = [t["term"] for t in cfg.search_terms() if int(t.get("preselected") or 0) == 1]
-    if not terms:
-        raise ValueError(f"no active pre-selected search term for {country} in biz_cfg_search_term")
-    params = {p: cfg.param(p) for p in ("default_max_places_per_search", "subdivide_default")}
-    missing = [p for p, v in params.items() if v is None]
-    if missing:                             # never a value chosen by the code
-        raise ValueError(f"run parameters {', '.join(missing)} are required in biz_cfg_run_parameter")
-    ctx, summary = run_capture(st, _capturer(cfg), CaptureRequest(
-        country, profile, [area["area_id"]], terms, _who(by), int(params["default_max_places_per_search"]),
-        bool(int(params["subdivide_default"]))))
-    return {"area_id": area["area_id"], "terms": terms, "run_id": ctx.run_id, "state": ctx.state, **summary}
+    with redact.errors():
+        from leadgen.steps.capture import CaptureRequest, run_capture
+        _credentials(credentials_dwh, apify_token or _runner_value("apify_token"))
+        country = _one(country or _runner_value("country"), "Country")
+        region = _one(region or _runner_value("region"), "Region", required=False)
+        subregion = _one(subregion or _runner_value("subregion"), "Subregion")
+        st = store()
+        profile = "POOL_SPECIALIST"
+        cfg = _cfg(st, country, profile)
+        area = capture_area(cfg, country, region, subregion)
+        terms = [t["term"] for t in cfg.search_terms() if int(t.get("preselected") or 0) == 1]
+        if not terms:
+            raise ValueError(f"no active pre-selected search term for {country} in biz_cfg_search_term")
+        params = {p: cfg.param(p) for p in ("default_max_places_per_search", "subdivide_default")}
+        missing = [p for p, v in params.items() if v is None]
+        if missing:                             # never a value chosen by the code
+            raise ValueError(f"run parameters {', '.join(missing)} are required in biz_cfg_run_parameter")
+        ctx, summary = run_capture(st, _capturer(cfg), CaptureRequest(
+            country, profile, [area["area_id"]], terms, _who(by), int(params["default_max_places_per_search"]),
+            bool(int(params["subdivide_default"]))))
+        return {"area_id": area["area_id"], "terms": terms, "run_id": ctx.run_id, "state": ctx.state, **summary}
 
 
 def _one(value, label: str, required: bool = True):
@@ -506,7 +518,7 @@ def poll_once(st, batches: bool = True) -> list[dict]:
             r = _launch(st, row) if kind == "request" else _resume(st, row, batches)
             done.append({**key, "state": r.get("state"), "message": r.get("message")})
         except Exception as e:            # one failing (it is left FAILED) does not stop the others
-            done.append({**key, "error": f"{type(e).__name__}: {e}"})
+            done.append({**key, "error": redact.mask(f"{type(e).__name__}: {e}")})
     return done
 
 
@@ -790,7 +802,8 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     load_dotenv(ROOT / ".env")
     try:
-        return cmd(parser().parse_args(argv))
+        with redact.errors():
+            return cmd(parser().parse_args(argv))
     except ValueError as e:        # a wrong argument or input (unknown batch, missing column…): the message is enough
         print(f"error: {e}", file=sys.stderr)
         return 1
