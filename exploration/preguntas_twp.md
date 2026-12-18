@@ -11,7 +11,6 @@ Todo lo que les preguntamos, con su estado. Primera entrega: Pool specialist en 
 ## Pendientes que no bloquean
 
 - Opciones del motivo de rechazo (`des_exclusion_reason`), para Sales Ops y para las exclusiones del motor; ahora textos nuestros [PROPUESTA] (18-12, se decide la semana del 21-12).
-- Cuadrante de Moutier (CH-2604): falta en el Excel v4 porque pasó de Berna a Jura el 01-01-2026; lo añadimos sin cuadrante (18-12).
 | Pregunta (enviada) | Estado |
 |---|---|
 | Pestaña de exportación: formato de Province y Country, valor de Lead Status, ¿correo obligatorio? (19-11) | Sin respuesta |
