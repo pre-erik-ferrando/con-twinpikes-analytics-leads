@@ -90,6 +90,15 @@ def test_full_flow_then_every_dbt_model_and_test(ch, tmp_path):
 
     status = dict(ch.client.query("SELECT des_status, count() FROM fld_bizlgn.lgn_v_lead GROUP BY 1").result_rows)
     assert status.get("Published", 0) == xs["exported"]
+    # an Auto-Excluded lead's reason: the view says what the engine wrote in biz_lead_validation (a few words)
+    pairs = ch.client.query(
+        "SELECT l.des_exclusion_reason, v.des_exclusion_reason FROM fld_bizlgn.lgn_v_lead AS l "
+        "INNER JOIN fld_bizlgn.biz_lead_validation AS v ON v.pk_business_id = toString(l.pk_business_id) "
+        "AND v.pk_profile = l.pk_profile WHERE l.des_status = 'Auto-Excluded' AND v.des_decision = 'Auto-Excluded'").result_rows
+    assert all(a == b for a, b in pairs), pairs
+    words = [w for (w,) in ch.client.query("SELECT des_exclusion_reason FROM fld_bizlgn.lgn_v_lead "
+                                           "WHERE des_status = 'Auto-Excluded'").result_rows]
+    assert words and all(w and "_" not in w for w in words), words                # words, never a bare gate code
     pages = [p for (p,) in ch.client.query("SELECT des_competitor_brand_pages FROM fld_bizlgn.lgn_v_lead "
                                             "WHERE des_competitor_brands != ''").result_rows]
     assert pages and all(p.startswith("SPECK: http") for p in pages)      # each brand with its page (DT.8.2)

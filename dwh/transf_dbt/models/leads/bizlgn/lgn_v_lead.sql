@@ -14,7 +14,16 @@
 --   Pending             everything else: not enriched yet (val_score empty, DF.4's Found) or to review (scored)
 -- Aliases are resolved in `leads` (like lgn_d_business, lgn_f_validation and lgn_f_exclusion): a merged
 -- business is one row under its surviving id, with the captures of the businesses it absorbed.
-WITH leads AS (
+-- des_exclusion_reason (the client's, 18-12-2026): Rejected, Sales Ops' reason; Auto-Excluded, why the engine excluded
+-- it in a few words, as common.mark_auto_excluded writes it in biz_lead_validation (also for the leads without a row
+-- there): the first gate in lgn_v_lead_discarded's order, in the words of biz_cfg_value_map AUTO_EXCLUSION_REASON by
+-- "stage.rule" (TITLE_RULE.KA_CHAIN), else by stage, else the stage itself. Empty in any other state.
+WITH (
+    SELECT mapFromArrays(groupArray(toString(vm.source_value)), groupArray(toString(vm.target_value)))
+    FROM {{ ref('lgn_a_value_map') }} AS vm
+    WHERE vm.map_name = 'AUTO_EXCLUSION_REASON' AND isNull(vm.country)
+) AS auto_exclusion_words,
+leads AS (
     SELECT
         coalesce(al.surviving_id, cbl.business_id)        AS business_id,
         cbl.profile                                       AS profile,
@@ -121,7 +130,15 @@ SELECT
     m.outcome                                                         AS des_customer_match,
     m.reason_text                                                     AS des_customer_match_reason,
     xe.origin                                                         AS des_exclusion_origin,
-    xe.reason                                                         AS des_exclusion_reason,
+    multiIf(des_status = 'Rejected', v.exclusion_reason,
+            des_status != 'Auto-Excluded', NULL,
+            r.decision = 'EXCLUDE',
+                coalesce(nullIf(auto_exclusion_words[concat(toString(r.stage), '.', ifNull(toString(r.rule), ''))], ''),
+                         nullIf(auto_exclusion_words[toString(r.stage)], ''), toString(r.stage)),
+            m.outcome = 'CUSTOMER', coalesce(nullIf(auto_exclusion_words['CUSTOMER_MATCH'], ''), 'CUSTOMER_MATCH'),
+            e.validation = 'NOT_VALID', coalesce(nullIf(auto_exclusion_words['NOT_VALID'], ''), 'NOT_VALID'),
+            coalesce(nullIf(auto_exclusion_words['SALESFORCE_EXCLUSION'], ''), 'SALESFORCE_EXCLUSION'))
+                                                                      AS des_exclusion_reason,
     -- human validation, export and call
     v.decision                                                        AS des_decision,
     sf.status                                                         AS des_sf_status,

@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import re
 
-from ..config import Config
+from .. import ddl
+from ..config import Config, latest_by_key, scoped
 from ..geo import AdminArea, AreaIndex, polygons_from_geojson
 from ..matching import CustomerIndex, LeadFacts, MatchConfig, MatchResult, match, resolve_priority
 from ..normalize import email_domain, name_keys, normalize_postal_code, normalize_text, registrable_domain
@@ -214,26 +215,59 @@ def enrichable(store, country: str, profile: str | None, leads: set[int]) -> lis
                   and b in views and not is_suppressed(views[b], sup))
 
 
-def engine_excluded(store, country: str, profile: str | None, leads: set[int]) -> set[int]:
-    """Of these leads, the ones the engine excludes, as lgn_v_lead's Auto-Excluded: the filter, the customer match,
-    a NOT_VALID website or a discard in Salesforce."""
+AUTO_EXCLUSION_MAP = "AUTO_EXCLUSION_REASON"     # biz_cfg_value_map: "stage.rule" or "stage" -> a few words
+
+
+def engine_exclusions(store, country: str, profile: str | None, leads: set[int]) -> dict[int, str]:
+    """Of these leads, the ones the engine excludes, as lgn_v_lead's Auto-Excluded, with the gate that excluded them,
+    in lgn_v_lead_discarded's order: the filter ("TITLE_RULE.KA_CHAIN"), the customer match, a NOT_VALID website or a
+    discard in Salesforce."""
     matches = deciding_matches(store, country, leads)
     web = current_web(store, country, profile, leads)
-    out = {b for b, r in latest_filter(store, country, profile, leads).items() if r["decision"] == "EXCLUDE"}
-    out |= {b for b, why in permanent_exclusions(store, country, profile).items() if why.startswith("SALESFORCE:")}
-    return {b for b in leads if b in out or is_customer(matches.get(b)) or web.get(b, {}).get("validation") == "NOT_VALID"}
+    flt = {b: r for b, r in latest_filter(store, country, profile, leads).items() if r["decision"] == "EXCLUDE"}
+    sf = {b for b, why in permanent_exclusions(store, country, profile).items() if why.startswith("SALESFORCE:")}
+    out = {}
+    for b in leads:
+        if b in flt:
+            out[b] = f"{flt[b]['stage']}.{flt[b].get('rule') or ''}"
+        elif is_customer(matches.get(b)):
+            out[b] = "CUSTOMER_MATCH"
+        elif web.get(b, {}).get("validation") == "NOT_VALID":
+            out[b] = "NOT_VALID"
+        elif b in sf:
+            out[b] = "SALESFORCE_EXCLUSION"
+    return out
+
+
+def engine_excluded(store, country: str, profile: str | None, leads: set[int]) -> set[int]:
+    """Of these leads, the ones the engine excludes (engine_exclusions)."""
+    return set(engine_exclusions(store, country, profile, leads))
+
+
+def auto_exclusion_reason(words: dict[str, str], gate: str) -> str:
+    """A gate in a few words (biz_cfg_value_map AUTO_EXCLUSION_REASON): by "stage.rule", else by stage, else the gate."""
+    return words.get(gate) or words.get(gate.split(".")[0]) or gate.rstrip(".")
 
 
 def mark_auto_excluded(store, country: str, profile: str) -> None:
-    """decision = Auto-Excluded on the Pending leads the engine excludes, and Pending again on those it no longer does
-    (the client's, 17-12-2026). Never touches what Sales Ops decided (Approved, Rejected)."""
+    """decision = Auto-Excluded on the Pending leads the engine excludes, with why in exclusion_reason (the client's,
+    18-12-2026), and Pending again, without a reason, on those it no longer does (the client's, 17-12-2026). Never
+    touches what Sales Ops decided (Approved, Rejected)."""
     vals = {b: v for b, v in current_validations(store, country, profile).items()
             if v["decision"] in ("Pending", "Auto-Excluded")}
-    out = engine_excluded(store, country, profile, set(vals)) if vals else set()
-    for decision, rows in (("Auto-Excluded", [v["row"] for b, v in vals.items() if b in out and v["decision"] == "Pending"]),
-                           ("Pending", [v["row"] for b, v in vals.items() if b not in out and v["decision"] != "Pending"])):
-        if rows:
-            store.update("biz_lead_validation", sorted(rows), {"decision": decision})
+    out = engine_exclusions(store, country, profile, set(vals)) if vals else {}
+    t = ddl.CONFIG_TABLES["biz_cfg_value_map"]
+    words = {r["source_value"]: r["target_value"] for r in
+             scoped(latest_by_key(store.select("biz_cfg_value_map", {"map_name": AUTO_EXCLUSION_MAP}), t.key), t.key, country)}
+    changes: dict[tuple[str, str | None], list[int]] = {}
+    for b, v in vals.items():
+        if b not in out and v["decision"] == "Pending":
+            continue                                    # still Pending: whatever Sales Ops wrote stays
+        want = ("Auto-Excluded", auto_exclusion_reason(words, out[b])) if b in out else ("Pending", None)
+        if (v["decision"], v.get("exclusion_reason")) != want:
+            changes.setdefault(want, []).append(v["row"])
+    for (decision, reason), rows in changes.items():
+        store.update("biz_lead_validation", sorted(rows), {"decision": decision, "exclusion_reason": reason})
 
 
 def batch_leads(store, country: str, profile: str | None, only_marked: bool = False) -> dict[int, tuple[dict, set[int]]]:

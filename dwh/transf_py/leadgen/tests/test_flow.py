@@ -1207,11 +1207,14 @@ def test_the_engine_marks_auto_excluded_and_it_is_never_exported(store, tmp_path
     web[a]["validation"] = "NOT_VALID"
     sync()
     assert (row(a)["decision"], row(b)["decision"]) == ("Auto-Excluded", "Pending")
+    assert row(a)["exclusion_reason"] == "Website check: not valid"                                 # why, in words
+    assert all(v.get("exclusion_reason") for v in current_validations(store, "AT", "POOL_SPECIALIST").values()
+               if v["decision"] == "Auto-Excluded")
     assert maintenance.record_validated(store, "AT", "POOL_SPECIALIST", "r") == 0                    # not a decision
     assert approve_rest(store, ctx.capture_batch_id, "ops") == 2 and row(a)["decision"] == "Auto-Excluded"
     web[a]["validation"] = was                                                                       # valid after all
     sync()
-    assert row(a)["decision"] == "Pending"
+    assert row(a)["decision"] == "Pending" and row(a)["exclusion_reason"] is None
     for r in web.values():
         r["validation"] = "NOT_VALID"
     store.update("biz_lead_validation", row(a)["row"], {"decision": "Approved"})

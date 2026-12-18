@@ -821,3 +821,12 @@ def test_an_apify_error_says_the_reason_apify_gives():
     http = _ApifyHTTP([(403, {"error": {"type": "insufficient-permissions", "message": "No access"}})])
     with pytest.raises(requests.HTTPError, match="403, insufficient-permissions: No access"):
         ApifyCapturer("tok", "", poll_s=0, session=http).run({}, 1.0)
+
+
+def test_auto_exclusion_reason_by_stage_and_rule_else_stage():
+    from leadgen.steps.common import auto_exclusion_reason
+    words = {"TITLE_RULE": "Excluded by its name", "TITLE_RULE.KA_CHAIN": "Key Accounts chain", "NOT_VALID": "Not valid"}
+    assert auto_exclusion_reason(words, "TITLE_RULE.KA_CHAIN") == "Key Accounts chain"
+    assert auto_exclusion_reason(words, "TITLE_RULE.PUBLIC_POOL") == "Excluded by its name"
+    assert auto_exclusion_reason(words, "NOT_VALID") == "Not valid"
+    assert auto_exclusion_reason(words, "CLOSED.") == "CLOSED"                  # no words: the gate itself
