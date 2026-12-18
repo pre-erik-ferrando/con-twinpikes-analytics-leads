@@ -9,7 +9,7 @@ While the Market Cockpit is in use, the same file is loaded there (v3.3 DT.8.5).
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from .. import export as X
@@ -19,6 +19,17 @@ from ..state import (RunContext, business_views, current_validations, exported, 
                      permanent_exclusions, suppressed)
 from ..store import ENGINE_VIEWS
 from .common import capture_batch_leads, current_web, engine_excluded
+
+
+EXPORT_WAIT = timedelta(minutes=15)      # an export takes seconds: an older unfinished one was killed, and does not block
+
+
+def _other_export(store, ctx) -> str | None:
+    """Another export of the same country and profile still in progress: both would send the same leads."""
+    since = store.now() - EXPORT_WAIT
+    states = runs.in_progress(runs.current_states(store.select("pipeline_run", {"run_type": "EXPORT"})))
+    return next((r["run_id"] for r in states.values() if r["run_id"] != ctx.run_id and r["inserted_at"] > since
+                 and (r["country"], r["profile"]) == (ctx.country, ctx.profile)), None)
 
 
 def approved_leads(store, country: str, profile: str, business_ids: set[int] | None) -> list[int]:
@@ -90,6 +101,11 @@ def run_export(store, capture_batch_id: str, requested_by: str, out_dir: Path,
     ctx = RunContext(store, runs.new_id("run"), "EXPORT", country, profile, requested_by,
                      capture_batch_id=capture_batch_id)
     ctx.set_state("REQUESTED", request={"capture_batch_id": capture_batch_id, "request_id": request_id})
+    other = _other_export(store, ctx)        # after our own row: of two at once, at least one sees the other
+    if other:
+        msg = f"export {other} is still running: wait for it to finish, then export again if leads are missing"
+        ctx.set_state("FAILED", msg)
+        return ctx, {"exported": 0, "error": msg}
     ctx.freeze_snapshot()
     ctx.set_state("SNAPSHOT_FROZEN")
     cfg = ctx.config()

@@ -214,7 +214,11 @@ def _cached_crawl(store, domain: str, ttl_days: float) -> CrawlResult | None:
 def crawl_business(ctx: RunContext, cfg, crawler: Crawler | None, website: str | None) -> CrawlResult:
     builders = cfg.shared_domains("SITE_BUILDER")
     shared = cfg.shared_domains() - builders
-    domain = registrable_domain(website, builders)
+    try:
+        domain = registrable_domain(website, builders)
+    except ValueError:                        # the listing's website is not a URL
+        ctx.log.append("warning: a lead's website is not a valid address: left as unreachable")
+        return CrawlResult("", "", None, None, "UNREACHABLE", "HTTP")
     if not domain:
         return CrawlResult("", "", None, None, "NO_WEBSITE", "HTTP")
     if domain in shared:
@@ -224,7 +228,12 @@ def crawl_business(ctx: RunContext, cfg, crawler: Crawler | None, website: str |
         return cached
     if crawler is None:
         return CrawlResult(domain, website or "", None, None, "UNREACHABLE", "HTTP")
-    res = crawler.crawl(website)
+    try:
+        res = crawler.crawl(website)
+    except Exception as e:                    # noqa: BLE001 - one website never stops the run (spec, crawl limits)
+        res = CrawlResult(domain, website or "", None, None, "UNREACHABLE", "HTTP", warning=f"crawl failed ({type(e).__name__})")
+    if res.warning:
+        ctx.log.append(f"warning: {domain}: {res.warning}")
     crawl_id = runs.new_id("crawl")
     ctx.store.insert("web_crawl", [{"crawl_id": crawl_id, "run_id": ctx.run_id, "domain": domain,
                                     "start_url": res.start_url, "final_url": res.final_url,

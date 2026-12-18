@@ -267,6 +267,48 @@ def test_one_lead_that_fails_is_a_technical_review(store, two_sites):
     assert {r["business_id"]: r["review_reason"] for r in store.select("web_validation_out")}[ids[1]] == "TECHNICAL"
 
 
+def test_a_broken_website_does_not_stop_the_run(store, two_sites, monkeypatch):
+    """A link that is not a URL is skipped; a crawler that breaks leaves only that lead unreachable."""
+    monkeypatch.setitem(SITES, "https://poolbau-huber.at",
+                        SITES["https://poolbau-huber.at"].replace("<body>", '<body><a href="http://[domain]/x">x</a>'))
+    ctx, _ = _capture(store, TWO)
+    c = crawler()
+    crawl = c.crawl
+
+    def breaks(website):
+        if "zwei" in website:
+            raise RuntimeError("boom")
+        return crawl(website)
+
+    c.crawl = breaks
+    ectx, s = run_enrich(store, FakeProvider(), c, EnrichRequest(ctx.capture_batch_id, "ops"))
+    assert ectx.state == "CLOSED" and s["enriched"] == 2
+    assert {r["domain"]: r["crawl_status"] for r in store.select("web_validation_out")} == {
+        "poolbau-huber.at": "PARTIAL_ERROR", "poolbau-zwei.at": "UNREACHABLE"}   # its cart page is a 404
+    assert any("poolbau-zwei.at: crawl failed (RuntimeError)" in x for x in ectx.log)
+
+
+def test_a_missing_browser_does_not_stop_the_crawl():
+    def no_browser(url, lim):
+        raise RuntimeError("Executable doesn't exist")
+    c = crawler()
+    c.renderer, c.lim.render_text_threshold = no_browser, 10_000
+    res = c.crawl("https://poolbau-huber.at")
+    assert res.pages and "browser failed" in res.warning
+
+
+def test_two_exports_at_once_do_not_send_the_same_leads(store, tmp_path):
+    ctx, _ = _capture(store, ITEMS[:1])
+    run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops"))
+    approve_rest(store, ctx.capture_batch_id, "ops")
+    RunContext(store, "run_other", "EXPORT", "AT", "POOL_SPECIALIST", "ops").set_state("REQUESTED", request={})
+    ectx, x = run_export(store, ctx.capture_batch_id, "ops", tmp_path)
+    assert ectx.state == "FAILED" and "run_other is still running" in x["error"]
+    assert not store.select("export_lead_out") and not list(tmp_path.glob("*.xlsx"))
+    store.advance(minutes=16)                                           # it was killed: it does not block for good
+    assert run_export(store, ctx.capture_batch_id, "ops", tmp_path)[1]["exported"] == 1
+
+
 def test_cached_answer_is_not_paid_twice(store):
     ctx, _ = _capture(store, ITEMS[:1])
     prov = FakeProvider()

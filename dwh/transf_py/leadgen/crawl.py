@@ -82,6 +82,7 @@ class CrawlResult:
     pages: list[Page] = field(default_factory=list)
     n_bytes: int = 0
     statuses: dict[str, int] = field(default_factory=dict)
+    warning: str | None = None
 
 
 def requests_fetch(url: str, timeout: float) -> Response:
@@ -98,7 +99,10 @@ def _links(base: str, html: str) -> list[str]:
         href = a["href"].strip()
         if href.startswith(("mailto:", "tel:", "javascript:", "#")):
             continue
-        out.append(urldefrag(urljoin(base, href))[0])
+        try:
+            out.append(urldefrag(urljoin(base, href))[0])
+        except ValueError:                    # a link that is not a URL, such as http://[domain]/x
+            continue
     return out
 
 
@@ -125,7 +129,10 @@ class Crawler:
         self.fetch, self.sleep, self.clock, self.renderer = fetch, sleep, clock, renderer
 
     def _same_site(self, url: str, domain: str) -> bool:
-        return registrable_domain(url, self.site_builders) == domain
+        try:
+            return registrable_domain(url, self.site_builders) == domain
+        except ValueError:                    # not a URL (a sitemap's, for instance)
+            return False
 
     def _get(self, url: str, state: dict) -> Response | None:
         wait = 1.0 / self.lim.requests_per_second if self.lim.requests_per_second else 0
@@ -222,7 +229,11 @@ class Crawler:
         res.status = "PARTIAL_LIMIT" if limit_hit else ("PARTIAL_ERROR" if errors else "OK")
 
         if needs_rendering(home.text, self.lim.render_text_threshold):
-            rendered = self.renderer(home.url, self.lim) if self.renderer else None
+            rendered = None
+            try:
+                rendered = self.renderer(home.url, self.lim) if self.renderer else None
+            except Exception as e:            # noqa: BLE001 - no browser installed, or it broke: HTTP only
+                res.warning = f"browser failed ({type(e).__name__}), read without it"
             if rendered:
                 pages = rendered + [p for p in pages if p.url not in {x.url for x in rendered}]
                 res.render_method = "MIXED" if len(pages) > len(rendered) else "BROWSER"

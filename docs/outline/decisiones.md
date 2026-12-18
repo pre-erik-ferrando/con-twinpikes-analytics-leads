@@ -87,6 +87,7 @@ Sin cambios sobre la definición.
 | Si la carga del fichero falla, `confirm-export --status FAILED` saca sus leads de Published para volver a exportarlos | Hecho (02-12) | La definición no prevé que falle la carga; sin esto, un lead de una carga fallida no llegaría nunca a Salesforce |
 | Propietario por defecto por país mientras Fluidra no rellene la tabla de comerciales | Preparado: falta el nombre | La pestaña está vacía en el Excel v4. El código lo admite (fila sin subregión en `biz_cfg_sales_owner`), pero nadie ha dado ese propietario: hasta entonces la exportación se bloquea |
 | Sin destino COCKPIT; el cockpit carga el fichero de Salesforce | Hecho | Definición v3.3 |
+| Dos exportaciones a la vez del mismo país y perfil: la segunda falla («export … is still running») sin escribir fichero; una exportación sin terminar de hace más de 15 minutos se da por muerta y no bloquea | Hecho (18-12-2026) | Las dos enviarían los mismos leads a Salesforce |
 
 ## Desviaciones de la definición
 
