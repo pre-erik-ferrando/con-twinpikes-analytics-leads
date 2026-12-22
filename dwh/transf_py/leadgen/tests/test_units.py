@@ -860,8 +860,8 @@ def test_the_crawler_never_fetches_a_host_off_the_public_internet(monkeypatch):
 
     class R:
         def __init__(self, status, location=None):
-            self.status_code, self.headers, self.text = status, {"Location": location} if location else {}, "<html/>"
-            self.is_redirect = location is not None
+            self.status_code, self.headers, self.content = status, {"Location": location} if location else {}, b"<html/>"
+            self.is_redirect, self.encoding, self.apparent_encoding = location is not None, None, "ascii"
 
     got = []
 
@@ -879,3 +879,26 @@ def test_the_crawler_never_fetches_a_host_off_the_public_internet(monkeypatch):
         crawl.requests_fetch("https://evil.at/", 5)
     assert f"http://{lan}:8123/?query=SELECT" not in got
     crawl._public_host.cache_clear()
+
+
+@pytest.mark.parametrize("body,content_type,enc", [
+    ('<html><head><meta charset="utf-8"></head><body>Müller Größe</body></html>', "text/html", "utf-8"),
+    ("<html><body>Müller Größe</body></html>", "text/html; charset=iso-8859-1", "latin-1"),
+    ("<html><body>Müller Größe</body></html>", "text/html", "utf-8"),           # no charset anywhere: guessed
+    ('<html><meta charset="x-unknown"><body>Müller Größe</body></html>', "text/html", "utf-8"),
+])
+def test_a_page_is_read_in_its_own_charset(body, content_type, enc):
+    """requests alone reads text/html without a header charset as ISO-8859-1: a UTF-8 page's Müller became MÃ¼ller."""
+    from leadgen.crawl import page_text
+
+    class R:
+        content = body.encode(enc)
+        headers = {"Content-Type": content_type}
+        encoding = "ISO-8859-1"                      # what requests assumes
+
+        @property
+        def apparent_encoding(self):
+            import charset_normalizer
+            return charset_normalizer.from_bytes(self.content).best().encoding
+
+    assert "Müller Größe" in page_text(R())

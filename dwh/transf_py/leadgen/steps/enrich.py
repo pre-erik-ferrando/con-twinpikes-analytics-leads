@@ -174,8 +174,7 @@ def run_enrich(store, provider: llm.Provider, crawler: Crawler | None, req: Enri
                                                 f"approve COST for run {ctx.run_id} and resume it")
         return ctx, {"run_id": ctx.run_id, "state": ctx.state, "estimate_usd": est, "to_process": len(to_process)}
     ctx.set_state("RUNNING")
-    return _process(ctx, cfg, provider, crawler, req, to_process, reused,
-                    max(est, req.approve_cost_usd) if req.approve_cost_usd is not None else est)
+    return _process(ctx, cfg, provider, crawler, req, to_process, reused)
 
 
 def resume_enrich(store, provider: llm.Provider, crawler: Crawler | None, run_id: str,
@@ -190,7 +189,7 @@ def resume_enrich(store, provider: llm.Provider, crawler: Crawler | None, run_id
             return ctx, {"run_id": run_id, "state": ctx.state, "message": "no COST approval yet"}
         to_process, reused = select_leads(ctx, cfg, req)
         ctx.set_state("RUNNING", f"approved {approved}")
-        return _process(ctx, cfg, provider, crawler, req, to_process, reused, approved)
+        return _process(ctx, cfg, provider, crawler, req, to_process, reused)
     if ctx.state == "AWAITING_BATCHES":
         return _poll_batches(ctx, cfg, provider)
     return ctx, {"run_id": run_id, "state": ctx.state, "message": "nothing to resume"}
@@ -214,11 +213,7 @@ def _cached_crawl(store, domain: str, ttl_days: float) -> CrawlResult | None:
 def crawl_business(ctx: RunContext, cfg, crawler: Crawler | None, website: str | None) -> CrawlResult:
     builders = cfg.shared_domains("SITE_BUILDER")
     shared = cfg.shared_domains() - builders
-    try:
-        domain = registrable_domain(website, builders)
-    except ValueError:                        # the listing's website is not a URL
-        ctx.log.append("warning: a lead's website is not a valid address: left as unreachable")
-        return CrawlResult("", "", None, None, "UNREACHABLE", "HTTP")
+    domain = registrable_domain(website, builders)          # None too when the website is not a valid address
     if not domain:
         return CrawlResult("", "", None, None, "NO_WEBSITE", "HTTP")
     if domain in shared:
@@ -247,7 +242,8 @@ def crawl_business(ctx: RunContext, cfg, crawler: Crawler | None, website: str |
 
 
 # --------------------------------------------------------------------------- requests
-def _process(ctx, cfg, provider, crawler, req, to_process, reused, approved_usd) -> tuple[RunContext, dict]:
+def _process(ctx, cfg, provider, crawler, req, to_process, reused) -> tuple[RunContext, dict]:
+    """Crawls, asks the model and collects; what was approved is read again before sending (_approved_usd)."""
     store = ctx.store
     try:
         views = business_views(store, ctx.country, set(to_process))

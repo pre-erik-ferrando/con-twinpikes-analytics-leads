@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import functools
 import ipaddress
+import re
 import socket
 import time
 import urllib.robotparser
@@ -108,6 +109,25 @@ def is_public_url(url: str) -> bool:
     return parts.scheme in ("http", "https") and bool(parts.hostname) and _public_host(parts.hostname)
 
 
+_META_CHARSET = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?\s*([a-zA-Z0-9_.:-]+)""", re.I)
+
+
+def page_text(r) -> str:
+    """The body decoded with the charset the server declares, else the one the page declares (<meta charset>),
+    else a guess from the bytes. requests alone assumes ISO-8859-1 for text/html without a charset in the header,
+    which turns a UTF-8 page's Müller into MÃ¼ller (and misses the match with the customer)."""
+    content = r.content or b""
+    declared = "charset=" in (r.headers.get("Content-Type") or "").lower() and r.encoding
+    m = None if declared else _META_CHARSET.search(content[:4096])
+    for enc in (declared, m and m.group(1).decode("ascii", "ignore"), r.apparent_encoding, "utf-8"):
+        if enc:
+            try:
+                return content.decode(enc, errors="replace")
+            except LookupError:               # a name Python does not know: try the next one
+                continue
+    return content.decode("utf-8", errors="replace")
+
+
 MAX_HOPS = 10      # redirects followed per request; the crawl's own limit (crawl_max_redirects) is checked after
 
 
@@ -122,7 +142,7 @@ def requests_fetch(url: str, timeout: float) -> Response:
         r = requests.get(url, timeout=timeout, headers={"User-Agent": USER_AGENT}, allow_redirects=False)
         location = r.headers.get("Location")
         if not (r.is_redirect and location) or hops >= MAX_HOPS:
-            return Response(url, r.status_code, r.headers.get("Content-Type", ""), r.text, hops)
+            return Response(url, r.status_code, r.headers.get("Content-Type", ""), page_text(r), hops)
         url, hops = urljoin(url, location), hops + 1
 
 

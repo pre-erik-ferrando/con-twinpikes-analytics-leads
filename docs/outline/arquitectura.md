@@ -66,5 +66,8 @@
 - **Webs**: el rastreo solo descarga direcciones de internet público; una web o una redirección que apunta a una
   dirección privada, local o interna se rechaza, también en el navegador. El fichero de Salesforce guarda como texto lo que
   empieza por «=» (nunca una fórmula) y quita los caracteres de control.
+  Cada página se lee con la codificación que declara el servidor o, si no la declara, la de la propia página
+  (`<meta charset>`); antes se leía como ISO-8859-1 y una web en UTF-8 daba «MÃ¼ller» en vez de «Müller», lo que estropeaba el cruce
+  con clientes. Una web ya rastreada con el texto estropeado sigue en la caché hasta que se vuelve a leer (`--reread`, que paga de nuevo).
 
 Tablas por capa: [Modelo de datos](modelo_datos.md). Configuración: [Configuración](configuracion.md).
