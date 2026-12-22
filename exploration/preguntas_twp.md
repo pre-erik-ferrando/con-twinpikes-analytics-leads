@@ -10,7 +10,6 @@ Todo lo que les preguntamos, con su estado. Primera entrega: Pool specialist en 
 
 ## Pendientes que no bloquean
 
-- Opciones del motivo de rechazo (`des_exclusion_reason`), para Sales Ops y para las exclusiones del motor; ahora textos nuestros [PROPUESTA] (18-12, se decide la semana del 21-12).
 | Pregunta (enviada) | Estado |
 |---|---|
 | Pestaña de exportación: formato de Province y Country, valor de Lead Status, ¿correo obligatorio? (19-11) | Sin respuesta |
@@ -76,6 +75,8 @@ Ajustes del filtro enviados el 24-11:
 
 ## Decididas por TWP
 
+- **Opciones del motivo de rechazo (21-12).** Se quedan nuestros textos [PROPUESTA] de `des_exclusion_reason`; si TWP no
+  los quiere, lo dirá.
 - **Perfil ideal del lead (01-12).** Descripción de TWP (Andrey) para la segunda comprobación: segmentos que
   entran, perfiles adyacentes solo con criterio de foco y exclusiones. Responde en parte al punto 4 del filtro:
   el spa es un perfil adyacente (entra solo si cumple el criterio de foco).
