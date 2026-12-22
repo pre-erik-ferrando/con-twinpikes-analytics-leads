@@ -307,6 +307,10 @@ LANDING_TABLES: dict[str, Table] = {t.name: t for t in [
 
 # --------------------------------------------------------------------------- ops (run control)
 OPS_TABLES: dict[str, Table] = {t.name: t for t in [
+    Table(DB["ops"], "engine_lock", [C("lock_name", "String"), C("holder", "String"), E("action", D.LOCK_ACTIONS),
+                                     C("inserted_at", TS, default="now64(3)")],
+          order_by=("lock_name", "inserted_at"),
+          comment="Claims and releases of the engine's locks across machines (locks.py): the poll pass, pk_row numbering"),
     Table(DB["ops"], "pipeline_run", [C("run_id", "String"), C("run_type", LC, D.RUN_TYPES),
                                       C("state", LC, D.RUN_STATES), C("country", LC), PROFILE, C("capture_batch_id"),
                                       C("snapshot_id"), C("request_json", "String", default="''"), C("message"),

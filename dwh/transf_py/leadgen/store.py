@@ -278,8 +278,16 @@ class ClickHouseStore:
             return
         t = ddl.ALL_TABLES[table]
         if "row" in t.names:
-            last = int(self.client.query(f"SELECT max(pk_row) FROM {t.fqn}").result_rows[0][0])
-            rows = _number_rows(t, rows, last)
+            # max + 1 and the insert under one lock across processes (locks.py): two engine runs that finish together
+            # never number two rows alike (Intelek numbers its own rows outside it)
+            from . import locks
+            with locks.waited(self, f"pk_row:{table}", ttl_s=60, wait_s=30):
+                last = int(self.client.query(f"SELECT max(pk_row) FROM {t.fqn}").result_rows[0][0])
+                self._insert(t, _number_rows(t, rows, last))
+            return
+        self._insert(t, rows)
+
+    def _insert(self, t: ddl.Table, rows: list[dict]) -> None:
         prepared = _prepare(t, rows)
         names = list(prepared[0])
         landing = t.db == ddl.DB["landing"]

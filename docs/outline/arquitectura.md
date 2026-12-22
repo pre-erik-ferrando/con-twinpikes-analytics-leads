@@ -58,8 +58,13 @@
   respuestas recibidas. Un lead suelto que falla dos veces pasa a REVIEW técnico (DT.6.4). Un extracto de clientes cuenta
   como el último solo cuando se ha guardado entero: si la carga se corta, sigue en uso el anterior. Un enriquecimiento
   que falla al marcar sus leads como Enriched también acaba en FAILED (antes se quedaba en COLLECTING y bloqueaba la tanda).
-  Dos `poll` en la misma máquina no corren a la vez (`.poll.lock`, el de Intelek y el de la línea de comandos); en
-  máquinas distintas no hay bloqueo: no se deja un `poll --loop` en marcha mientras Intelek tiene el suyo programado.
+  Dos `poll` no corren a la vez, ni en la misma máquina (`.poll.lock`) ni en máquinas distintas: un bloqueo en la base de
+  datos (`ops.engine_lock`, solo inserción) que libera la pasada al acabar, o pasados `poll_lock_ttl_min` si se cayó. El
+  mismo bloqueo numera las filas que el motor crea en las tablas de Intelek (`pk_row`, máximo + 1), así que dos
+  ejecuciones que acaban a la vez no dan el mismo número; Intelek numera las suyas fuera de él. Una ejecución que se
+  retoma usa su propia copia de la configuración (modelo, precios, límites), con la que se estimó y aprobó: un cambio en
+  la configuración no le llega; para eso se cancela y se relanza. Un lead que encuentran dos tandas lo paga solo el
+  enriquecimiento que empezó antes.
 - **Bloqueo por áreas**: una captación solo se rechaza si comparte áreas (la misma, una que la contiene
   o una contenida) con otra en marcha.
 - **Trazabilidad**: cada dato de la web lleva la página de la que sale, comprobada sin modelo.
@@ -69,5 +74,13 @@
   Cada página se lee con la codificación que declara el servidor o, si no la declara, la de la propia página
   (`<meta charset>`); antes se leía como ISO-8859-1 y una web en UTF-8 daba «MÃ¼ller» en vez de «Müller», lo que estropeaba el cruce
   con clientes. Una web ya rastreada con el texto estropeado sigue en la caché hasta que se vuelve a leer (`--reread`, que paga de nuevo).
+  Cada página se descarga como mucho hasta el presupuesto de bytes del dominio (`crawl_max_bytes`) y dentro de
+  `crawl_page_timeout_s` en total; lo que no es texto (vídeos, ficheros) no se descarga. El navegador sigue las mismas
+  reglas que el rastreo: mismo sitio (en un creador de webs, solo su subdominio), robots.txt, sin ficheros, una página por
+  segundo y el tope de tiempo del dominio.
+- **Comprobación de la respuesta del modelo**: un número de registro o de IVA cuenta solo si aparece entero en la página
+  que cita (con espacios, puntos o guiones dentro, pero sin otra cifra pegada); la tienda online, solo si esa página tiene
+  señal de compra (carrito, «Warenkorb», checkout…) o la web la tiene entre sus enlaces; una marca, solo al principio de
+  una palabra (Astral cuenta en «Astralfilter», no en «Australien»).
 
 Tablas por capa: [Modelo de datos](modelo_datos.md). Configuración: [Configuración](configuracion.md).

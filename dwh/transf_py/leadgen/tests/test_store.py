@@ -21,6 +21,17 @@ class FakeClient:
         return R()
 
 
+@pytest.fixture(autouse=True)
+def no_db_lock(monkeypatch, request):
+    """The fake client cannot play the lock across processes (tested below on MemoryStore)."""
+    import contextlib
+
+    from leadgen import locks
+    if "lock_across" in request.node.name:
+        return
+    monkeypatch.setattr(locks, "waited", lambda *a, **k: contextlib.nullcontext())
+
+
 def test_insert_uses_physical_names_and_leaves_server_defaults_out():
     c = FakeClient()
     ClickHouseStore(c).insert("biz_cfg_rating_band", [{"country": None, "rating": "HOT", "min_score": 30,
@@ -110,3 +121,26 @@ def test_enriched_at_text_is_on_the_local_clock():
 
     assert _local(datetime(2026, 12, 22, 8, 49, 36)).strftime("%Y-%m-%d %H:%M:%S") == "2026-12-22 09:49:36"
     assert _local(datetime(2026, 7, 1, 8, 0, tzinfo=timezone.utc)).strftime("%H:%M") == "10:00"
+
+
+def test_a_lock_across_processes_has_one_holder_and_frees_itself():
+    """locks.py on ops.engine_lock: the earliest live claim wins; a release or a dead claim (older than its time to
+    live) frees the lock; waited() retries and gives up."""
+    from leadgen import locks
+    s = MemoryStore()
+    first = locks.claim(s, "poll", 60)
+    assert first and locks.claim(s, "poll", 60) is None              # held: the second gets nothing
+    assert locks.claim(s, "other", 60)                                 # locks are by name
+    locks.release(s, "poll", first)
+    second = locks.claim(s, "poll", 60)
+    assert second                                                      # released: the next one wins
+    s.advance(seconds=61)                                              # its process died holding it
+    assert locks.claim(s, "poll", 60)
+    with locks.held(s, "x", 60) as mine:
+        assert mine
+        with locks.held(s, "x", 60) as again:
+            assert not again
+    with pytest.raises(TimeoutError):
+        with locks.held(s, "y", 60):
+            with locks.waited(s, "y", 60, wait_s=0.05, step_s=0.01):
+                pass

@@ -181,6 +181,7 @@ def approve_rest(store, capture_batch_id: str, by: str, visible: list[int] | Non
     """Approves the Pending leads of the batch: only those shown (`visible`) or, with visible=None,
     "Approve the rest of the batch" (review DT.8: explicit scope, audited)."""
     batch = store.select("capture_batch", {"capture_batch_id": capture_batch_id})[0]
+    mark_auto_excluded(store, batch["country"], batch["profile"])    # what the engine excludes today is not approved
     pending = to_review(store, capture_batch_id)
     ids = [b for b in pending if visible is None or b in set(visible)]
     _decide(store, batch, ids, by, {"decision": "Approved", "active_filter": active_filter,
@@ -292,6 +293,11 @@ def apply_sf_status(store, country: str) -> int:
                         "signal": None, "customer_code": None,
                         "reason_text": f"Salesforce status {r['status_month']}: discarded, already a customer"})
     store.insert("customer_match_out", matches)
+    # a lead discarded in Salesforce is excluded for good (lgn_f_exclusion): its Pending rows say so now, not at the
+    # next capture or enrichment, so Save Validation never approves it
+    for profile in sorted({v["profile"] for v in store.select("biz_lead_validation", {"country": country})
+                           if v.get("profile")}):
+        mark_auto_excluded(store, country, profile)
     return len(matches)
 
 

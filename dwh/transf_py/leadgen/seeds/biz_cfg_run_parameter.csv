@@ -58,6 +58,7 @@ country,parameter,value,value_type,unit,notes
 ,llm_check_max_tokens_out,1000,INT,tokens,[PROPUESTA] the check's answer is one word and one sentence; room for reasoning
 ,render_price_per_page_usd,0,FLOAT,USD,"browser rendering runs on our machine (Playwright): free; a price only if a paid browser API is used"
 ,batch_poll_interval_min,15,INT,min,
+,poll_lock_ttl_min,60,INT,min,"[PROPUESTA] a poll pass that crashed frees the lock for the other machines after this long; longer than the longest pass (a direct enrichment of 50 leads, about 30 min)"
 ,cost_approval_threshold_usd,10,FLOAT,USD,
 ,enrich_cost_per_lead_usd,0.04,FLOAT,USD,[PROPUESTA] shown to Sales Ops per lead: average model cost of 94 leads up to 2026-12-16 (the approval uses its own upper bound)
 ,enrich_seconds_per_lead,35,INT,s,[PROPUESTA] shown to Sales Ops per lead: average of 42 leads whose website was downloaded up to 2026-12-16 (DIRECT mode)

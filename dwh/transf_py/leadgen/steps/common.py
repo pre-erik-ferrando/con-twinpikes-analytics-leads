@@ -173,7 +173,7 @@ def place_text(country: str, region: str | None, subregion: str | None) -> str |
     return f"{country} - {region} - {subregion}" if region and subregion else None
 
 
-def lead_cards(store, country: str, profile: str | None, business_ids) -> dict[int, dict]:
+def lead_cards(store, country: str, profile: str | None, business_ids, cfg=None) -> dict[int, dict]:
     """business_id -> name, phone, website, region, subregion (and the three places in one), enriched_at and score as lgn_v_lead shows them, the enrich mark and the
     estimated cost and time of enriching it
     (master listing; the website's phone before Google's), copied into each biz_lead_validation row so Sales Ops sees whom
@@ -183,7 +183,8 @@ def lead_cards(store, country: str, profile: str | None, business_ids) -> dict[i
         return {}
     views = business_views(store, country, ids)
     web = current_web(store, country, profile, ids)
-    cfg = RunContext(store, "", "", country, profile or "", "").config()
+    # a run passes its own configuration (its estimates then add up to the batch's); otherwise the live one
+    cfg = cfg or RunContext(store, "", "", country, profile or "", "").config()
     areas = {a["admin_code"]: a for a in cfg.search_areas().values() if a.get("level") == "SUBREGION"}
     facts = store.lead_facts(country, profile, set(web))
     out = {}

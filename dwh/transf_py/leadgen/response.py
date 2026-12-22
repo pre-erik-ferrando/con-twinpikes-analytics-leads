@@ -10,7 +10,8 @@
 - Email: syntax (MX check optional, injected). Phone: E.164.
 - Brands: only values of biz_cfg_brand, each in its own list.
 - One verdict per candidate: missing or repeated -> UNSURE; unknown refs dropped and logged.
-- ecommerce: YES with a checked source, or a cart/checkout link among the extracted signals.
+- ecommerce: YES with a checked source (a shop sign on the page it cites), or a cart/checkout link among the
+  extracted signals.
 - Coherence: REVIEW forces company_type WEAK_UNVERIFIED; NOT_VALID forces NULL.
 """
 from __future__ import annotations
@@ -19,7 +20,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable
 
-from .content import normalized_contains
+from .content import CART_RE, normalized_contains, starts_word
 from .normalize import (normalize_email, normalize_phone, normalize_register, normalize_vat, none_if_sentinel)
 from .prompt import OUTPUT_SCHEMA
 
@@ -96,6 +97,17 @@ def _digits(s: str) -> str:
     return re.sub(r"\D", "", s or "")
 
 
+def _number_on_page(text: str, value: str) -> bool:
+    """The claimed number appears on the page as one number: its digits in order, with at most a space, dot, slash or
+    hyphen between them, and no other digit right before or after. Gluing all the page's digits together let a short
+    made-up HRB 12345 'appear' inside prices, dates and postcodes."""
+    d = _digits(value)
+    if not d:
+        return False
+    pat = r"(?<!\d)" + r"[\s./-]?".join(d) + r"(?!\d)"
+    return re.search(pat, text or "") is not None
+
+
 def check_answer(raw: dict, pages: dict[str, tuple[str, str]], country: str, competitor_brands: list[dict],
                  fluidra_brands: list[dict], candidate_refs: list[str], cart_signal: bool,
                  mx_check: Callable[[str], bool] | None = None) -> CheckedAnswer:
@@ -134,13 +146,11 @@ def check_answer(raw: dict, pages: dict[str, tuple[str, str]], country: str, com
             setattr(ans, f, v)
 
     vat_raw = _nz(raw.get("vat_id"))
-    if vat_raw and supported("vat_id", vat_raw, "vat_id_source",
-                             lambda t, v: _digits(v) and _digits(v) in _digits(t)):
+    if vat_raw and supported("vat_id", vat_raw, "vat_id_source", _number_on_page):
         ans.vat_id = normalize_vat(vat_raw, country)
 
     reg_raw = _nz(raw.get("register_number"))
-    if reg_raw and supported("register", reg_raw, "register_source",
-                             lambda t, v: _digits(v) and _digits(v) in _digits(t)):
+    if reg_raw and supported("register", reg_raw, "register_source", _number_on_page):
         ans.register_type, ans.register_court = _nz(raw.get("register_type")), _nz(raw.get("register_court"))
         ans.register_id = normalize_register(reg_raw, ans.register_type, country, ans.register_court)
 
@@ -162,7 +172,8 @@ def check_answer(raw: dict, pages: dict[str, tuple[str, str]], country: str, com
             ans.phone_e164, ans.phone_type = e164, kind
 
     eco = raw.get("ecommerce")
-    if eco == "YES" and page_text(raw.get("ecommerce_source")) is not None:
+    eco_text = page_text(raw.get("ecommerce_source")) if eco == "YES" else None
+    if eco_text is not None and CART_RE.search(eco_text):        # a shop sign on the page it cites
         ans.has_ecommerce = True
         sources["ecommerce"] = pages[raw["ecommerce_source"].strip()][0]
     elif cart_signal:
@@ -178,7 +189,7 @@ def check_answer(raw: dict, pages: dict[str, tuple[str, str]], country: str, com
             b = by_name.get(re.sub(r"\s*\(.*\)$", "", it["brand"]).strip().upper())
             text = page_text(it.get("source_page"))
             names = [b["brand"], *(b.get("aliases") or [])] if b else []
-            if b and text is not None and any(normalized_contains(text, n) for n in names):
+            if b and text is not None and any(starts_word(text, n) for n in names):
                 if b["brand"] not in kept:
                     kept.append(b["brand"])
                     sources[f"brand:{b['brand']}"] = pages[it["source_page"].strip()][0]   # its page (DT.8.2)

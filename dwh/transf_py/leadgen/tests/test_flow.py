@@ -289,7 +289,7 @@ def test_a_broken_website_does_not_stop_the_run(store, two_sites, monkeypatch):
 
 
 def test_a_missing_browser_does_not_stop_the_crawl():
-    def no_browser(url, lim):
+    def no_browser(url, lim, allowed=None):
         raise RuntimeError("Executable doesn't exist")
     c = crawler()
     c.renderer, c.lim.render_text_threshold = no_browser, 10_000
@@ -1462,3 +1462,73 @@ def test_two_pollers_on_one_machine_never_run_together(store, monkeypatch, tmp_p
         assert cli.poll() == [{"message": "a poll pass is still running"}]
         assert cli.cmd(ns) == 1 and "still running" in capsys.readouterr().err
     assert cli.cmd(ns) == 0                                   # released: the next pass runs
+    # another machine (Intelek's runner) holds the lock in the database
+    from leadgen import locks
+    other = locks.claim(store, "poll", 3600)
+    assert cli.poll() == [{"message": "a poll pass is still running on another machine"}]
+    assert cli.cmd(ns) == 0 and "another machine" in capsys.readouterr().err
+    locks.release(store, "poll", other)
+
+
+def test_a_resumed_enrichment_keeps_its_own_model(store, monkeypatch):
+    """The model is the one in the run's configuration copy, with which it was estimated and approved: a change in
+    the live configuration while it waits for approval does not reach it (cancel and relaunch for that)."""
+    import importlib.util
+
+    import leadgen.llm
+    spec = importlib.util.spec_from_file_location("leadgen_cli", Path(__file__).resolve().parents[4] / "leadgen.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    ctx, _ = _capture(store, ITEMS[:1])
+    _threshold(store, 0.0001)
+    ectx, s = run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops"))
+    assert ectx.state == "NEEDS_APPROVAL"
+    old = ectx.config().param("llm_model")
+    from leadgen.seed_loader import load, typed_rows
+    load(store, {"biz_cfg_run_parameter": typed_rows("biz_cfg_run_parameter", [
+        {"parameter": "llm_model", "value": "another-model", "value_type": "STRING"}])}, "t", "t", "t", overwrite=True)
+    store.insert("biz_run_approval", [{"run_id": ectx.run_id, "approval_type": "COST",
+                                       "approved_amount_usd": s["estimate_usd"], "approved_by": "boss"}])
+    used = []
+    monkeypatch.setattr(leadgen.llm, "make_provider", lambda cfg, check=False: used.append(cfg.param("llm_model"))
+                        or FakeProvider())
+    monkeypatch.setattr(cli, "_crawler", lambda cfg: crawler())
+    row = {"run_id": ectx.run_id, "run_type": "ENRICH", "country": "AT", "profile": "POOL_SPECIALIST"}
+    cli._resume_enrich(store, row)
+    assert used and set(used) == {old} and old != "another-model"
+
+
+def test_a_lead_in_two_batches_is_paid_for_once(store, two_sites):
+    """Two enrichments of different batches at once: the lead both batches found goes to the earlier run only."""
+    first, _ = _capture(store, [ITEMS[0]])
+    second, _ = _capture(store, TWO)                          # Huber again, and Zwei
+    huber = next(v["business_id"] for v in store.select("biz_lead_validation") if v["name"] == "Poolbau Huber")
+    a = FakeProvider()
+    actx, _ = run_enrich(store, a, crawler(), EnrichRequest(first.capture_batch_id, "ops", llm_mode="BATCH"))
+    assert actx.state == "AWAITING_BATCHES"                   # still in progress
+    b = FakeProvider()
+    run_enrich(store, b, crawler(), EnrichRequest(second.capture_batch_id, "ops"))
+    sent_b = {int(r.custom_id.split("_")[0][1:]) for r in b.sent}
+    assert huber not in sent_b and sent_b                     # Zwei only
+
+
+def test_a_salesforce_discard_is_auto_excluded_at_once(store, tmp_path):
+    """A Pending lead discarded in Salesforce (exported, then reopened in Intelek) says so as soon as the status file
+    is applied, and Save Validation does not approve it again."""
+    from leadgen.loaders import load_sf_status
+    ctx, _ = _capture(store, ITEMS[:1])
+    run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops"))
+    approve_rest(store, ctx.capture_batch_id, "ops")
+    _, xs = run_export(store, ctx.capture_batch_id, "ops", tmp_path)
+    confirm(store, xs["export_id"], "UPLOADED", "sales.ops")
+    v = store.select("biz_lead_validation")[0]
+    bid = v["business_id"]
+    store.update("biz_lead_validation", v["row"], {"decision": "Pending"})          # reopened in Intelek
+    sf = tmp_path / "lgn_sf_status_202612.csv"
+    sf.write_text("Lead code,Salesforce ID,Company,Status,Status month,Subregion code,Discard reason\n"
+                  f"AT-{bid},00Q1,Huber,Discarded,2026-12,501,Not interested\n", encoding="utf-8")
+    cfg = RunContext(store, "t", "LOAD", "AT", "POOL_SPECIALIST", "t").config()
+    load_sf_status(store, cfg, sf, "sales.ops")
+    apply_sf_status(store, "AT")
+    assert store.select("biz_lead_validation")[0]["decision"] == "Auto-Excluded"
+    assert approve_rest(store, ctx.capture_batch_id, "ops") == 0

@@ -63,10 +63,30 @@ def select_leads(ctx: RunContext, cfg, req: EnrichRequest) -> tuple[list[int], l
     leads = capture_batch_leads(store, req.capture_batch_id) if req.capture_batch_id else marked
     ok = enrichable(store, ctx.country, ctx.profile, leads & marked if req.only_marked else leads)
     done = set(current_web(store, ctx.country, ctx.profile, set(ok))) if not req.reread else set()
-    to_process = [b for b in ok if b not in done]
+    taken = _taken_by_earlier_runs(ctx)
+    to_process = [b for b in ok if b not in done and b not in taken]
     if req.max_leads is not None:
         to_process = to_process[: req.max_leads]
     return to_process, [b for b in ok if b in done]
+
+
+def _taken_by_earlier_runs(ctx: RunContext) -> set[int]:
+    """The leads of the capture batches of the other enrichments of this country and profile still in progress that
+    started before this one: a lead found by two batches is paid for once, by the earlier run (the later one reuses
+    its answer next time). An enrichment without a batch already excludes every other one (run_enrich)."""
+    rows = ctx.store.select("pipeline_run", {"run_type": "ENRICH"})
+    started = {}
+    for r in rows:
+        if r["state"] == "REQUESTED":
+            started[r["run_id"]] = (r["inserted_at"], r["run_id"])
+    mine = started.get(ctx.run_id)
+    out: set[int] = set()
+    for r in runs.in_progress(runs.current_states(rows)).values():
+        if (r["run_id"] == ctx.run_id or (r["country"], r["profile"]) != (ctx.country, ctx.profile)
+                or not r.get("capture_batch_id") or mine is None or started.get(r["run_id"], mine) >= mine):
+            continue
+        out |= set(capture_batch_leads(ctx.store, r["capture_batch_id"]))
+    return out
 
 
 def estimate(cfg, n: int, mode: str) -> float:

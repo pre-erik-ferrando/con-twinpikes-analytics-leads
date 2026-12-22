@@ -366,7 +366,7 @@ def mark_rows(ctx: RunContext, business_ids: list[int]) -> None:
     later batch) keeps it: its decision stays, and it is not listed twice."""
     current = current_validations(ctx.store, ctx.country, ctx.profile)
     ids = [b for b in business_ids if b not in current]
-    cards = lead_cards(ctx.store, ctx.country, ctx.profile, ids)
+    cards = lead_cards(ctx.store, ctx.country, ctx.profile, ids, ctx.config())
     batch = ctx.store.select("capture_batch", {"capture_batch_id": ctx.capture_batch_id})
     captured_at = batch[0]["captured_at"].replace(microsecond=0) if batch else None   # to the second (ddl)
     ctx.store.insert("biz_lead_validation", [{

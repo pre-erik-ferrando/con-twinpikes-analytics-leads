@@ -53,14 +53,14 @@ suppression AS (
 ),
 exclusion AS (
     -- state.permanent_exclusions: Sales Ops first, then Salesforce
-    SELECT x.business_id AS business_id, x.profile AS profile, x.scope AS scope,
+    SELECT x.business_id AS business_id, x.country AS country, x.profile AS profile, x.scope AS scope,
            concat(x.origin, ':', x.reason) AS label, x.origin <> 'HUMAN' AS rank
     FROM {{ ref('lgn_f_exclusion') }} AS x
 ),
 previous AS (
     SELECT b.business_id AS business_id, b.profile AS profile, argMin(x.label, x.rank) AS label
     FROM biz AS b
-    INNER JOIN exclusion AS x ON x.business_id = b.business_id
+    INNER JOIN exclusion AS x ON x.business_id = b.business_id AND x.country = b.country   -- the run's country
     WHERE x.scope = 'ALL' OR x.profile = b.profile
     GROUP BY b.business_id, b.profile
 ),

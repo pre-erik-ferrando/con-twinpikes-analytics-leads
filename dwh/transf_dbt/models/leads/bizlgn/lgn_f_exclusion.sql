@@ -15,7 +15,7 @@ FROM (
         argMax(v.country, (v.row_created_at, v.reviewed_by))                          AS country,
         argMax(v.profile, (v.row_created_at, v.reviewed_by))                          AS profile,
         argMax(v.decision, (v.row_created_at, v.reviewed_by))                         AS decision,
-        ifNull(argMax(v.exclusion_reason, (v.row_created_at, v.reviewed_by)), 'NOT_VALID') AS reason,
+        coalesce(nullIf(argMax(v.exclusion_reason, (v.row_created_at, v.reviewed_by)), ''), 'NOT_VALID') AS reason,
         max(v.row_created_at)                                                         AS excluded_at
     FROM {{ ref('lgn_f_validation') }} AS v
     GROUP BY v.business_id

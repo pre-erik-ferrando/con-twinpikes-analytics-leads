@@ -309,7 +309,7 @@ class TestContent:
 class TestResponse:
     PAGES = {"P1": ("https://x.at/impressum", "Poolbau Huber GmbH, Hauptstraße 5, 5020 Salzburg. UID: ATU 123 456 78 "
                                               "Tel 0662 123456 office@x.at Geschäftsführer Max Huber"),
-             "P2": ("https://x.at/shop", "Speck pumps in our shop")}
+             "P2": ("https://x.at/shop", "Speck pumps in our shop: in den Warenkorb")}
 
     def test_schema_strict(self):
         check_schema(answer())
@@ -324,6 +324,29 @@ class TestResponse:
         assert a.vat_id == "ATU12345678" and a.email == "office@x.at" and a.phone_e164 == "+43662123456"
         assert a.detected_brands == ["SPECK"] and a.has_ecommerce is True and a.n_unsupported_claims == 0
         assert a.sources["brand:SPECK"] == "https://x.at/shop"          # the brand's page (DT.8.2)
+
+    def test_numbers_must_appear_whole(self):
+        """A register or VAT number counts only as one number on the page, not as digits glued from prices and dates."""
+        page = {"P1": ("https://x.at/impressum", "Preise ab 1.234,50 EUR, Stand 12.03.2024, 5020 Salzburg, HRB 98765 Linz")}
+        made_up = check_answer(answer(register_number="HRB 12345", register_source="P1", vat_id=None), page, "AT",
+                               [], [], [], False)
+        real = check_answer(answer(register_number="HRB 98 765", register_source="P1", vat_id=None), page, "AT",
+                            [], [], [], False)
+        assert "register" not in made_up.sources and "register" in real.sources
+
+    def test_ecommerce_needs_a_shop_sign_on_its_page(self):
+        page = {"P1": ("https://x.at/", "Wir bauen Pools"), "P2": ("https://x.at/shop", "Speck pumps in our shop")}
+        assert check_answer(answer(ecommerce_source="P2"), page, "AT", [], [], [], False).has_ecommerce is None
+        assert check_answer(answer(ecommerce_source="P2"), page, "AT", [], [], [], True).has_ecommerce is True
+
+    def test_a_brand_counts_at_the_start_of_a_word(self):
+        page = {"P2": ("https://x.at/shop", "Lieferung nach Australien"), "P3": ("https://x.at/t", "Astralfilter 500")}
+        brand = [{"brand": "ASTRAL"}]
+        inside = check_answer(answer(detected_brands=[{"brand": "ASTRAL", "source_page": "P2"}]), page, "AT", brand,
+                              [], [], False)
+        compound = check_answer(answer(detected_brands=[{"brand": "ASTRAL", "source_page": "P3"}]), page, "AT", brand,
+                                [], [], False)
+        assert inside.detected_brands == [] and compound.detected_brands == ["ASTRAL"]
 
     def test_unsupported_claims_are_dropped(self):
         a = check_answer(answer(legal_name="Invented AG", contact_source="P9", detected_brands=[
@@ -863,6 +886,12 @@ def test_the_crawler_never_fetches_a_host_off_the_public_internet(monkeypatch):
             self.status_code, self.headers, self.content = status, {"Location": location} if location else {}, b"<html/>"
             self.is_redirect, self.encoding, self.apparent_encoding = location is not None, None, "ascii"
 
+        def iter_content(self, size):
+            yield self.content
+
+        def close(self):
+            pass
+
     got = []
 
     def get(url, **kw):
@@ -902,3 +931,47 @@ def test_a_page_is_read_in_its_own_charset(body, content_type, enc):
             return charset_normalizer.from_bytes(self.content).best().encoding
 
     assert "Müller Größe" in page_text(R())
+
+
+def test_a_download_is_capped_and_only_text_is_read():
+    """requests' timeout is per read and the body was read whole: a huge file or a server that drips bytes kept the
+    crawl busy; a page now stops at the domain's byte budget and anything that is not text is not read."""
+    from leadgen.crawl import _read
+
+    class R:
+        def __init__(self, ctype, chunks):
+            self.headers, self.chunks, self.read = {"Content-Type": ctype}, chunks, 0
+
+        def iter_content(self, size):
+            for c in self.chunks:
+                self.read += 1
+                yield c
+
+    big = R("text/html", [b"x" * 1000] * 100)
+    assert len(_read(big, 10, 2500)) == 2500 and big.read == 3          # stops reading at the cap
+    video = R("video/mp4", [b"x"] * 5)
+    assert _read(video, 10, 2500) == b"" and video.read == 0
+    assert _read(R("application/xml", [b"<urlset/>"]), 10, 2500) == b"<urlset/>"   # sitemaps are read
+
+
+def test_the_browser_follows_the_crawl_rules():
+    """The browser fallback gets the crawl's rules: same site (a site builder's subdomain only), robots.txt, no files."""
+    from leadgen.crawl import Crawler, CrawlLimits, Response
+
+    site = {"https://foo.wixsite.com/": "<html><body><div id=app></div></body></html>",
+            "https://foo.wixsite.com/robots.txt": "User-agent: *\nDisallow: /privat"}
+
+    def fetch(url, timeout):
+        return Response(url, 200 if url in site else 404, "text/html", site.get(url, ""))
+
+    seen = {}
+
+    def renderer(url, lim, allowed):
+        seen.update({u: allowed(u) for u in ("https://foo.wixsite.com/kontakt", "https://bar.wixsite.com/",
+                                             "https://foo.wixsite.com/privat/x", "https://foo.wixsite.com/a.pdf")})
+        return None
+
+    Crawler(CrawlLimits(render_text_threshold=10_000), [], {"wixsite.com"}, fetch=fetch, sleep=lambda s: None,
+            renderer=renderer).crawl("https://foo.wixsite.com/")
+    assert seen == {"https://foo.wixsite.com/kontakt": True, "https://bar.wixsite.com/": False,
+                    "https://foo.wixsite.com/privat/x": False, "https://foo.wixsite.com/a.pdf": False}

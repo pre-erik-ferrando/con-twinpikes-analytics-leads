@@ -132,6 +132,13 @@ def _cfg(st, country, profile="POOL_SPECIALIST"):
     return RunContext(st, "cli", "CLI", country, profile, "cli").config()
 
 
+def _run_cfg(st, run_id: str):
+    """A run's own configuration, the copy taken when it started (DT.2.6): a resumed run keeps the model, prices and
+    limits it was estimated and approved with, even if the configuration changed meanwhile (then cancel and relaunch)."""
+    from leadgen.state import resume_context
+    return resume_context(st, run_id).config()
+
+
 def _crawler(cfg):
     from leadgen.crawl import Crawler, CrawlLimits, playwright_renderer
     pats = [r["pattern"] for r in sorted(cfg.rows("biz_cfg_page_priority"), key=lambda r: r.get("priority") or 0)]
@@ -169,17 +176,18 @@ def _resume_enrich(st, row):
     from leadgen.llm import make_provider
     from leadgen.steps.enrich import resume_enrich
     from leadgen.vat import PublicVatChecker
-    cfg = _cfg(st, row["country"], row["profile"])
+    cfg = _run_cfg(st, row["run_id"])
     ctx, summary = resume_enrich(st, make_provider(cfg), _crawler(cfg), row["run_id"], PublicVatChecker.from_config(cfg),
                                  make_provider(cfg, check=True))
     return {**summary, "log": ctx.log}
 
 
-def _engine(st, country, profile):
+def _engine(st, country, profile, run_id: str | None = None):
+    """The clients of a COMPLETE run, from its own configuration when it exists already (run_id)."""
     from leadgen.llm import make_provider
     from leadgen.steps.complete import Engine
     from leadgen.vat import PublicVatChecker
-    cfg = _cfg(st, country, profile)
+    cfg = _run_cfg(st, run_id) if run_id else _cfg(st, country, profile)
     return Engine(_capturer(cfg), make_provider(cfg), _crawler(cfg), PublicVatChecker.from_config(cfg),
                   make_provider(cfg, check=True))
 
@@ -189,11 +197,11 @@ def _resume(st, row, batches: bool = True) -> dict:
     or while its batches run."""
     if row["run_type"] == "COMPLETE":
         from leadgen.steps import complete
-        ctx, summary = complete.advance(st, _engine(st, row["country"], row["profile"]), row["run_id"], batches)
+        ctx, summary = complete.advance(st, _engine(st, row["country"], row["profile"], row["run_id"]), row["run_id"], batches)
         return {**summary, "log": ctx.log}
     if row["run_type"] in ("CAPTURE", "IMPORT_LIST"):
         from leadgen.steps.capture import resume_capture
-        cfg = _cfg(st, row["country"], row["profile"])
+        cfg = _run_cfg(st, row["run_id"])
         ctx, summary = resume_capture(st, _capturer(cfg), row["run_id"])
         return {"run_id": ctx.run_id, **summary, "log": ctx.log}
     return _resume_enrich(st, row)
@@ -292,14 +300,24 @@ def poll(credentials_dwh=None, apify_token=None, openai_api_key=None, anthropic_
         with _poll_lock() as mine:
             if not mine:                                            # a pass still running: this one does nothing
                 return [{"message": "a poll pass is still running"}]
-            return _poll_pass()
+            st = store()
+            with _poll_db_lock(st) as ours:                         # and on another machine
+                if not ours:
+                    return [{"message": "a poll pass is still running on another machine"}]
+                return _poll_pass(st)
 
 
-def _poll_pass() -> list[dict]:
-    """poll()'s pass, under the lock: the model's batches only every batch_poll_interval_min (.last_batch_poll)."""
+def _poll_db_lock(st):
+    """The poll lock across machines (locks.py): Intelek's runner and a `poll --loop` on a laptop never collect the
+    same batches; a pass that crashed frees it after poll_lock_ttl_min."""
+    from leadgen import locks
+    return locks.held(st, "poll", 60 * float(_cfg(st, None).param("poll_lock_ttl_min", 60)))
+
+
+def _poll_pass(st) -> list[dict]:
+    """poll()'s pass, under the locks: the model's batches only every batch_poll_interval_min (.last_batch_poll)."""
     import time
 
-    st = store()
     stamp = ROOT / ".last_batch_poll"
     every = 60 * float(_cfg(st, None).param("batch_poll_interval_min", 15))
     try:
@@ -653,9 +671,13 @@ def cmd(ns) -> int:
                 cfg = _cfg(st, None)
                 every_batches = 60 * float(cfg.param("batch_poll_interval_min", 15))
                 batches = time.monotonic() - last_batches >= every_batches
-                show(poll_once(st, batches))
-                if batches:
-                    last_batches = time.monotonic()
+                with _poll_db_lock(st) as ours:
+                    if ours:
+                        show(poll_once(st, batches))
+                        if batches:
+                            last_batches = time.monotonic()
+                    else:
+                        print("a poll pass is running on another machine: this one waits", file=sys.stderr)
                 if not ns.loop:
                     return 0
                 time.sleep(float(cfg.param("run_request_poll_interval_s", 60)))

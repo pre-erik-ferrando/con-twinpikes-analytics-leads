@@ -112,14 +112,15 @@ def is_public_url(url: str) -> bool:
 _META_CHARSET = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?\s*([a-zA-Z0-9_.:-]+)""", re.I)
 
 
-def page_text(r) -> str:
+def page_text(r, content: bytes | None = None) -> str:
     """The body decoded with the charset the server declares, else the one the page declares (<meta charset>),
     else a guess from the bytes. requests alone assumes ISO-8859-1 for text/html without a charset in the header,
     which turns a UTF-8 page's Müller into MÃ¼ller (and misses the match with the customer)."""
-    content = r.content or b""
+    content = (r.content if content is None else content) or b""
     declared = "charset=" in (r.headers.get("Content-Type") or "").lower() and r.encoding
     m = None if declared else _META_CHARSET.search(content[:4096])
-    for enc in (declared, m and m.group(1).decode("ascii", "ignore"), r.apparent_encoding, "utf-8"):
+    for enc in (declared, m and m.group(1).decode("ascii", "ignore"), lambda: _guess(content), "utf-8"):
+        enc = enc() if callable(enc) else enc
         if enc:
             try:
                 return content.decode(enc, errors="replace")
@@ -128,21 +129,53 @@ def page_text(r) -> str:
     return content.decode("utf-8", errors="replace")
 
 
+def _guess(content: bytes) -> str | None:
+    """The charset the bytes look like (charset_normalizer, which requests brings)."""
+    try:
+        import charset_normalizer
+    except ImportError:
+        return None
+    best = charset_normalizer.from_bytes(content[:200_000]).best()
+    return best.encoding if best else None
+
+
+_READABLE = re.compile(r"text/|html|xml", re.I)     # pages, robots.txt, sitemaps; anything else is not downloaded
+
+
+def _read(r, timeout: float, max_bytes: int) -> bytes:
+    """The body, up to max_bytes and within timeout for the whole download (requests' timeout is per read: a server
+    that drips bytes kept a page open for ever). Not read when the server says it is not text."""
+    ctype = r.headers.get("Content-Type") or ""
+    if ctype and not _READABLE.search(ctype):
+        return b""
+    out, size, deadline = [], 0, time.monotonic() + timeout
+    for chunk in r.iter_content(64 * 1024):
+        out.append(chunk)
+        size += len(chunk)
+        if size >= max_bytes or time.monotonic() > deadline:
+            break
+    return b"".join(out)[:max_bytes]
+
+
 MAX_HOPS = 10      # redirects followed per request; the crawl's own limit (crawl_max_redirects) is checked after
 
 
-def requests_fetch(url: str, timeout: float) -> Response:
-    """GET following redirects by hand, each hop checked to be public."""
+def requests_fetch(url: str, timeout: float, max_bytes: int = CrawlLimits.max_bytes) -> Response:
+    """GET following redirects by hand, each hop checked to be public; the body streamed, capped (_read)."""
     import requests
 
     hops = 0
     while True:
         if not is_public_url(url):
             raise NotPublic(url)
-        r = requests.get(url, timeout=timeout, headers={"User-Agent": USER_AGENT}, allow_redirects=False)
-        location = r.headers.get("Location")
-        if not (r.is_redirect and location) or hops >= MAX_HOPS:
-            return Response(url, r.status_code, r.headers.get("Content-Type", ""), page_text(r), hops)
+        r = requests.get(url, timeout=timeout, headers={"User-Agent": USER_AGENT}, allow_redirects=False, stream=True)
+        try:
+            location = r.headers.get("Location")
+            if not (r.is_redirect and location) or hops >= MAX_HOPS:
+                body = _read(r, timeout, max_bytes)
+                return Response(url, r.status_code, r.headers.get("Content-Type", ""), page_text(r, body), hops)
+        finally:
+            r.close()
         url, hops = urljoin(url, location), hops + 1
 
 
@@ -180,6 +213,8 @@ class Crawler:
                  fetch: Fetch = requests_fetch, sleep: Callable[[float], None] = time.sleep,
                  clock: Callable[[], float] = time.monotonic, renderer: Callable | None = None):
         self.lim, self.patterns, self.site_builders = limits, priority_patterns, site_builders
+        if fetch is requests_fetch:            # a page never larger than the domain's whole budget
+            fetch = functools.partial(requests_fetch, max_bytes=limits.max_bytes)
         self.fetch, self.sleep, self.clock, self.renderer = fetch, sleep, clock, renderer
 
     def _same_site(self, url: str, domain: str) -> bool:
@@ -287,7 +322,10 @@ class Crawler:
         if needs_rendering(home.text, self.lim.render_text_threshold):
             rendered = None
             try:
-                rendered = self.renderer(home.url, self.lim) if self.renderer else None
+                # the browser follows the crawl's rules: same site, robots.txt, no files (SKIP_EXT)
+                allowed = (lambda u: self._same_site(u, site) and robots.can_fetch(USER_AGENT, u)
+                           and not u.lower().split("?")[0].endswith(SKIP_EXT))
+                rendered = self.renderer(home.url, self.lim, allowed) if self.renderer else None
             except Exception as e:            # noqa: BLE001 - no browser installed, or it broke: HTTP only
                 res.warning = f"browser failed ({type(e).__name__}), read without it"
             if rendered:
@@ -299,9 +337,11 @@ class Crawler:
         return res
 
 
-def playwright_renderer(url: str, lim: CrawlLimits) -> list[Page] | None:
+def playwright_renderer(url: str, lim: CrawlLimits, allowed: Callable[[str], bool] | None = None) -> list[Page] | None:
     """Renders up to render_max_pages pages of the site in headless Chromium, blocking images, fonts
-    and media. Returns None when Playwright is not installed (the domain then stays HTTP-only)."""
+    and media, within the domain's time cap and at most requests_per_second pages a second. `allowed` (the crawl's
+    rules: same site, robots.txt, no files) decides which links it follows. Returns None when Playwright is not
+    installed (the domain then stays HTTP-only)."""
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -315,12 +355,17 @@ def playwright_renderer(url: str, lim: CrawlLimits) -> list[Page] | None:
                                                   and not is_public_url(route.request.url)) else route.continue_())
         tab = ctx.new_page()
         queue, seen = deque([(url, 0)]), set()
-        domain = registrable_domain(url)
-        while queue and len(pages) < lim.render_max_pages:
+        allowed = allowed or (lambda u, d=registrable_domain(url): registrable_domain(u) == d)
+        t0, last = time.monotonic(), -1e9
+        while queue and len(pages) < lim.render_max_pages and time.monotonic() - t0 <= lim.domain_time_cap_s:
             u, depth = queue.popleft()
-            if u in seen or depth > lim.max_depth:
+            if u in seen or depth > lim.max_depth or (depth and not allowed(u)):
                 continue
             seen.add(u)
+            wait = 1.0 / max(lim.requests_per_second, 0.01) - (time.monotonic() - last)
+            if wait > 0:
+                time.sleep(wait)
+            last = time.monotonic()
             try:
                 tab.goto(u, timeout=lim.render_page_timeout_s * 1000, wait_until="networkidle")
             except Exception:                     # noqa: BLE001
@@ -328,7 +373,7 @@ def playwright_renderer(url: str, lim: CrawlLimits) -> list[Page] | None:
             html = tab.content()
             pages.append(Page("", tab.url, depth, html))
             for link in _links(tab.url, html):
-                if registrable_domain(link) == domain and link not in seen:
+                if link not in seen and allowed(link):
                     queue.append((link, depth + 1))
         browser.close()
     return pages or None

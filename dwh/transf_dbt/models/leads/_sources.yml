@@ -112,6 +112,13 @@ sources:
   - name: ops
     schema: fld_opslgn
     tables:
+      - name: engine_lock
+        description: "Claims and releases of the engine's locks across machines (locks.py): the poll pass, pk_row numbering"
+        columns:
+          - name: lock_name
+          - name: holder
+          - name: action
+          - name: inserted_at
       - name: pipeline_run
         description: "One row per state change of every run"
         columns:

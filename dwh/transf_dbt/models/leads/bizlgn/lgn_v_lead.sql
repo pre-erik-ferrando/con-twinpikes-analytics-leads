@@ -17,12 +17,20 @@
 -- des_exclusion_reason (the client's, 18-12-2026): Rejected, Sales Ops' reason; Auto-Excluded, why the engine excluded
 -- it in a few words, as common.mark_auto_excluded writes it in biz_lead_validation (also for the leads without a row
 -- there): the first gate in lgn_v_lead_discarded's order, in the words of biz_cfg_value_map AUTO_EXCLUSION_REASON by
--- "stage.rule" (TITLE_RULE.KA_CHAIN), else by stage, else the stage itself. Empty in any other state.
+-- "stage.rule" (TITLE_RULE.KA_CHAIN), else by stage, else "stage.rule" itself (common.auto_exclusion_reason); the
+-- lead's country's words before the common ones (config.scoped). Empty in any other state.
 WITH (
     SELECT mapFromArrays(groupArray(toString(vm.source_value)), groupArray(toString(vm.target_value)))
     FROM {{ ref('lgn_a_value_map') }} AS vm
     WHERE vm.map_name = 'AUTO_EXCLUSION_REASON' AND isNull(vm.country)
 ) AS auto_exclusion_words,
+country_words AS (
+    SELECT toString(vm.country) AS country,
+           mapFromArrays(groupArray(toString(vm.source_value)), groupArray(toString(vm.target_value))) AS words
+    FROM {{ ref('lgn_a_value_map') }} AS vm
+    WHERE vm.map_name = 'AUTO_EXCLUSION_REASON' AND isNotNull(vm.country)
+    GROUP BY vm.country
+),
 leads AS (
     SELECT
         coalesce(al.surviving_id, cbl.business_id)        AS business_id,
@@ -135,11 +143,13 @@ SELECT
     multiIf(des_status = 'Rejected', v.exclusion_reason,
             des_status != 'Auto-Excluded', NULL,
             r.decision = 'EXCLUDE',
-                coalesce(nullIf(auto_exclusion_words[concat(toString(r.stage), '.', ifNull(toString(r.rule), ''))], ''),
-                         nullIf(auto_exclusion_words[toString(r.stage)], ''), toString(r.stage)),
-            m.outcome = 'CUSTOMER', coalesce(nullIf(auto_exclusion_words['CUSTOMER_MATCH'], ''), 'CUSTOMER_MATCH'),
-            e.validation = 'NOT_VALID', coalesce(nullIf(auto_exclusion_words['NOT_VALID'], ''), 'NOT_VALID'),
-            coalesce(nullIf(auto_exclusion_words['SALESFORCE_EXCLUSION'], ''), 'SALESFORCE_EXCLUSION'))
+                coalesce({{ lgn_exclusion_words("concat(toString(r.stage), '.', ifNull(toString(r.rule), ''))") }},
+                         {{ lgn_exclusion_words("toString(r.stage)") }},
+                         if(empty(ifNull(toString(r.rule), '')), toString(r.stage),
+                            concat(toString(r.stage), '.', toString(r.rule)))),
+            m.outcome = 'CUSTOMER', coalesce({{ lgn_exclusion_words("'CUSTOMER_MATCH'") }}, 'CUSTOMER_MATCH'),
+            e.validation = 'NOT_VALID', coalesce({{ lgn_exclusion_words("'NOT_VALID'") }}, 'NOT_VALID'),
+            coalesce({{ lgn_exclusion_words("'SALESFORCE_EXCLUSION'") }}, 'SALESFORCE_EXCLUSION'))
                                                                       AS des_exclusion_reason,
     -- human validation, export and call
     v.decision                                                        AS des_decision,
@@ -171,4 +181,5 @@ LEFT JOIN {{ ref('lgn_d_sf_status') }} AS sf ON sf.business_id = l.business_id A
 LEFT JOIN {{ ref('lgn_a_search_area') }} AS sa
        ON sa.country = l.country AND sa.admin_code = b.subregion_code AND sa.level = 'SUBREGION'
 LEFT JOIN {{ ref('lgn_a_strategic_zone') }} AS z ON z.country = l.country AND z.admin_code = b.subregion_code
+LEFT JOIN country_words AS cw ON cw.country = toString(l.country)
 SETTINGS join_use_nulls = 1, join_algorithm = 'hash'

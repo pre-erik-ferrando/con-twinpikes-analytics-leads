@@ -188,7 +188,9 @@ def ref_sf_status_rows(store) -> list[dict]:
     maps = {r["map_name"]: cfg.value_map(r["map_name"]) for r in cfg.rows("biz_cfg_value_map")}
     al = aliases(store)
     exported = {r["lead_code"] for r in store.select("export_lead_out")}
-    link = latest(store.select("business_link_out"), ("place_id",))
+    link: dict[tuple, dict] = {}              # the first link of each place stands (never relinked), as lgn_d_business_place
+    for r in sorted(store.select("business_link_out"), key=lambda r: r["inserted_at"]):
+        link.setdefault((r["place_id"],), r)
     zones: dict[int, set] = {}
     sub_of = {r["place_id"]: r.get("subregion_code") for r in store.select("place_norm_out")}
     for (pid,), r in link.items():

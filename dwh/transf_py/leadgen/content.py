@@ -212,6 +212,13 @@ def prepare(pages: list[Page], priority_patterns: list[str], brands: list[dict],
     return PreparedContent(kept, len(non_empty), truncated or len(kept) < len(non_empty), mentions, h)
 
 
+def starts_word(haystack: str, needle: str) -> bool:
+    """normalized_contains, but the needle must start a word: a brand in a German compound counts (Astral ->
+    Astralfilter), inside another word it does not (Astral -> Australien)."""
+    n = normalize_text(needle)
+    return bool(n) and re.search(r"(?<!\w)" + re.escape(n), normalize_text(haystack)) is not None
+
+
 def normalized_contains(haystack: str, needle: str) -> bool:
     """Normalized comparison used to check that a claimed value appears on its cited page."""
     n = normalize_text(needle)

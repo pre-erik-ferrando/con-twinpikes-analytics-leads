@@ -141,3 +141,6 @@ def check(value, domain: tuple, what: str):
     if value is not None and value not in domain:
         raise ValueError(f"{what}={value!r} is not one of {', '.join(domain)}")
     return value
+
+# engine_lock.action (locks.py)
+LOCK_ACTIONS = ("CLAIM", "RELEASE")
