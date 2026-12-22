@@ -1392,3 +1392,73 @@ def test_cancelling_a_complete_run_cancels_its_steps(store):
     maintenance.cancel_run(store, ctx.run_id, "boss")
     assert {k: v["state"] for k, v in complete._children(store, ctx.run_id).items()} == {"CAPTURE": "CLOSED",
                                                                                           "ENRICH": "CANCELLED"}
+
+
+def test_a_final_mark_that_fails_does_not_leave_the_enrichment_collecting(store, monkeypatch):
+    """A mutation that times out while marking the leads Enriched ends the run FAILED (not COLLECTING, which blocked
+    every later enrichment of the batch); relaunching it reuses the answers already paid."""
+    from leadgen.steps import enrich
+    ctx, _ = _capture(store, ITEMS[:1])
+    prov = FakeProvider()
+    ectx, _ = run_enrich(store, prov, crawler(), EnrichRequest(ctx.capture_batch_id, "ops", llm_mode="BATCH"))
+    assert ectx.state == "AWAITING_BATCHES"
+    mark = enrich._mark_batches
+    monkeypatch.setattr(enrich, "_mark_batches", lambda c: (_ for _ in ()).throw(TimeoutError("mutation timed out")))
+    with pytest.raises(TimeoutError):                         # the batch is collected by poll: nothing above catches
+        resume_enrich(store, prov, crawler(), ectx.run_id)
+    last = max((r for r in store.select("pipeline_run") if r["run_type"] == "ENRICH"), key=lambda r: r["inserted_at"])
+    assert last["state"] == "FAILED" and "mutation timed out" in last["message"]
+    monkeypatch.setattr(enrich, "_mark_batches", mark)
+    again = FakeProvider()
+    ectx, s = run_enrich(store, again, crawler(), EnrichRequest(ctx.capture_batch_id, "ops"))
+    assert ectx.state == "CLOSED" and not again.sent and store.select("biz_capture_batch")[0]["enrich"] == "Enriched"
+
+
+@pytest.mark.parametrize("bad", ["01.11.2026", "2026-13-01", "November"])
+def test_an_extract_date_the_capture_cannot_read_is_refused(store, tmp_path, bad):
+    f = tmp_path / "c.csv"
+    f.write_text("customer_number,customer_name_original,Address,postal_code_normalized,city_normalized,country_code,"
+                 "phone_normalized,vat_id_normalized,email_normalized,corporate_email_domain,Latitude,Longitude\n"
+                 "C1,Huber,Weg,5020,Salzburg,AT,,,,,,\n", encoding="utf-8")
+    cfg = RunContext(store, "t", "LOAD", "AT", "POOL_SPECIALIST", "t").config()
+    with pytest.raises(ValueError, match="YYYY-MM-DD"):
+        load_customers(store, cfg, f, "AT", "TWP_SHEET_AT", "AT", bad, "test")
+    assert not store.select("upload_file")
+
+
+def test_an_old_extract_date_that_cannot_be_read_counts_from_its_load():
+    from datetime import datetime
+
+    from leadgen.state import extract_age_days
+    now = datetime(2026, 12, 22, 10)
+    ext = {"e": {"country": "AT", "extract_date": "01.11.2026", "loaded_at": datetime(2026, 12, 20, 10)}}
+    assert extract_age_days(ext, "AT", now) == 2
+
+
+def test_a_business_suppressed_by_its_id_is_not_exported(store, tmp_path):
+    """The id is text in biz_suppression_request (Intelek's browser rounds numbers above 2^53)."""
+    assert ddl.ALL_TABLES["biz_suppression_request"].col("business_id").big_id
+    ctx, _ = _capture(store, ITEMS[:1])
+    run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops"))
+    approve_rest(store, ctx.capture_batch_id, "ops")
+    bid = store.select("biz_lead_validation")[0]["business_id"]
+    store.insert("biz_suppression_request", [{"business_id": bid, "reason": "erasure", "requested_by": "intelek"}])
+    _, xs = run_export(store, ctx.capture_batch_id, "ops", tmp_path)
+    assert xs["exported"] == 0
+
+
+def test_two_pollers_on_one_machine_never_run_together(store, monkeypatch, tmp_path, capsys):
+    """Intelek's poll() and the command line's `poll` take the same lock (.poll.lock)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("leadgen_cli", Path(__file__).resolve().parents[4] / "leadgen.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    monkeypatch.setattr(cli, "store", lambda: store)
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    monkeypatch.setattr(cli, "_credentials", lambda *a: None)
+    ns = argparse.Namespace(command="poll", loop=False)
+    with cli._poll_lock() as mine:
+        assert mine
+        assert cli.poll() == [{"message": "a poll pass is still running"}]
+        assert cli.cmd(ns) == 1 and "still running" in capsys.readouterr().err
+    assert cli.cmd(ns) == 0                                   # released: the next pass runs

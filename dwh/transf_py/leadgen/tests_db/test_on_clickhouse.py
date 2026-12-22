@@ -460,6 +460,16 @@ def test_sql_filter_decides_as_the_reference(ch):
     assert (maier["rule"], maier["trigger_value"]) == ("CATEGORY_CONDITIONAL_NO_POOL_SIGNAL", cat["CONDITIONAL"])
     assert ref[(7_700_011, "POOL_SPECIALIST")]["rule"] == "NO_RULE_FIRED"
 
+    # a German search that returns an Austrian border listing does not make it German (lgn_d_place, latest_places)
+    ch.insert("place_norm_out", [{**places[0], "country": "DE", "subregion_code": None, "run_id": "syn_de"}])
+    assert ch.client.query(f"SELECT country, subregion_code FROM {ddl.DB['crp']}.lgn_d_place WHERE place_id = "
+                           "%(p)s", parameters={"p": places[0]["place_id"]}).result_rows == [
+        ("AT", places[0]["subregion_code"])]
+    assert ch.filter_decisions("AT", None, any_profile=True) == reference_decisions(ch, "AT", None, any_profile=True)
+    # suppressed by its id, which is text: a 64-bit id survives (Intelek's browser rounded the number)
+    ch.insert("biz_suppression_request", [{"business_id": 7_700_011, "reason": "test", "requested_by": "ops"}])
+    assert ch.filter_decisions("AT", None, any_profile=True)[(7_700_011, "POOL_SPECIALIST")]["stage"] == "SUPPRESSED"
+
 
 def test_a_failed_export_does_not_freeze_the_score(ch):
     """An export confirmed FAILED leaves the lead exportable again: lgn_f_score shows its live score."""

@@ -255,7 +255,7 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         key=("run_id", "approval_type"), order_by=("row",), style_a=True,
         comment="Cost approval or stale customer extract approval"),
     Table(DB["biz"], "biz_suppression_request", [
-        ROW, C("business_id", "Nullable(UInt64)"), C("place_id"), C("phone"), C("domain"), C("reason", "String"),
+        ROW, Col("business_id", NS, big_id=True, physical_name="val_business_id"), C("place_id"), C("phone"), C("domain"), C("reason", "String"),
         C("requested_by", "String"), C("requested_at", TS, default="now64(3)")],
         key=(), order_by=("row",), style_a=True, comment="Businesses that must not be shown again"),
     Table(DB["biz"], "biz_run_request", [

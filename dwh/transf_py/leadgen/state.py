@@ -318,7 +318,12 @@ def extract_age_days(extracts: dict[str, dict], country: str, now: datetime) -> 
     e = max(own, key=lambda e: e.get("loaded_at") or "")
     when = e.get("extract_date") or e.get("loaded_at")
     if isinstance(when, str):
-        when = datetime.fromisoformat(when)
+        try:
+            when = datetime.fromisoformat(when)
+        except ValueError:                # loaded before the date was checked: its load date instead
+            when = e.get("loaded_at")
+            if not isinstance(when, datetime):
+                return None
     if when.tzinfo is None and now.tzinfo is not None:
         when = when.replace(tzinfo=now.tzinfo)
     return (now - when).total_seconds() / 86400

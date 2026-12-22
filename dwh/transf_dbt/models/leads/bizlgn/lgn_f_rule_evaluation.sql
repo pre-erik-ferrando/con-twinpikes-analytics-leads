@@ -46,7 +46,8 @@ biz AS (
 ),
 suppression AS (
     SELECT
-        groupUniqArray(sr.val_business_id) AS business_ids, groupUniqArray(sr.des_place_id) AS place_ids,
+        -- the id is text (Intelek's browser rounds numbers above 2^53); groupUniqArray skips the NULLs
+        groupUniqArray(toUInt64OrNull(sr.val_business_id)) AS business_ids, groupUniqArray(sr.des_place_id) AS place_ids,
         groupUniqArray(sr.des_phone) AS phones, groupUniqArray(sr.des_domain) AS domains
     FROM {{ source('writeback', 'biz_suppression_request') }} AS sr
 ),

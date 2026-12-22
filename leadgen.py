@@ -42,6 +42,7 @@ OPENAI_API_KEY or ANTHROPIC_API_KEY (per llm_provider). The user running it: LEA
 from __future__ import annotations
 
 import argparse
+import contextlib
 import getpass
 import json
 import os
@@ -263,31 +264,52 @@ def _credentials(credentials_dwh=None, apify_token=None, openai_api_key=None, an
                          f"json_params keys: {sorted(runner) if runner is not None else 'no json_params found'}")
 
 
+@contextlib.contextmanager
+def _poll_lock():
+    """The machine's poll lock (.poll.lock): Intelek's poll() and the CLI's `poll` take it, so two passes on one
+    machine never collect the same batches. Yields False when another process holds it."""
+    import fcntl
+
+    with open(ROOT / ".poll.lock", "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
 def poll(credentials_dwh=None, apify_token=None, openai_api_key=None, anthropic_api_key=None) -> list[dict]:
     """One pass of the orchestrator (DT.9.1, DT.9.4): new requests, COMPLETE runs' second phase and,
     every batch_poll_interval_min, the model's batches. For Intelek to schedule every run_request_poll_interval_s."""
     with redact.errors():
-        import fcntl
-        import time
         _credentials(credentials_dwh, apify_token or _runner_value("apify_token"),
                      openai_api_key or _runner_value("openai_api_key"),
                      anthropic_api_key or _runner_value("anthropic_api_key"))
-        lock = open(ROOT / ".poll.lock", "w")
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)        # a pass still running: this one does nothing
-        except BlockingIOError:
-            return [{"message": "a poll pass is still running"}]
-        st = store()
-        stamp = ROOT / ".last_batch_poll"
-        every = 60 * float(_cfg(st, None).param("batch_poll_interval_min", 15))
-        try:
-            last = float(stamp.read_text())
-        except (OSError, ValueError):
-            last = 0.0
-        batches = time.time() - last >= every
-        if batches:
-            stamp.write_text(str(time.time()))
-        return poll_once(st, batches)
+        with _poll_lock() as mine:
+            if not mine:                                            # a pass still running: this one does nothing
+                return [{"message": "a poll pass is still running"}]
+            return _poll_pass()
+
+
+def _poll_pass() -> list[dict]:
+    """poll()'s pass, under the lock: the model's batches only every batch_poll_interval_min (.last_batch_poll)."""
+    import time
+
+    st = store()
+    stamp = ROOT / ".last_batch_poll"
+    every = 60 * float(_cfg(st, None).param("batch_poll_interval_min", 15))
+    try:
+        last = float(stamp.read_text())
+    except (OSError, ValueError):
+        last = 0.0
+    batches = time.time() - last >= every
+    if batches:
+        stamp.write_text(str(time.time()))
+    return poll_once(st, batches)
 
 
 def _runner_params() -> dict | None:
@@ -622,17 +644,21 @@ def cmd(ns) -> int:
         # DT.9.1: new requests every run_request_poll_interval_s; DT.9.4: the model's batches
         # every batch_poll_interval_min. One pass, or --loop to keep doing it.
         import time
-        last_batches = 0.0
-        while True:
-            cfg = _cfg(st, None)
-            every_batches = 60 * float(cfg.param("batch_poll_interval_min", 15))
-            batches = time.monotonic() - last_batches >= every_batches
-            show(poll_once(st, batches))
-            if batches:
-                last_batches = time.monotonic()
-            if not ns.loop:
-                return 0
-            time.sleep(float(cfg.param("run_request_poll_interval_s", 60)))
+        with _poll_lock() as mine:
+            if not mine:
+                print("a poll pass is still running on this machine (.poll.lock): not started", file=sys.stderr)
+                return 1
+            last_batches = 0.0
+            while True:
+                cfg = _cfg(st, None)
+                every_batches = 60 * float(cfg.param("batch_poll_interval_min", 15))
+                batches = time.monotonic() - last_batches >= every_batches
+                show(poll_once(st, batches))
+                if batches:
+                    last_batches = time.monotonic()
+                if not ns.loop:
+                    return 0
+                time.sleep(float(cfg.param("run_request_poll_interval_s", 60)))
     if c == "enrich":
         show(_start_enrich(st, ns.capture_batch, user(ns), ns.mode, ns.max_leads, ns.reread,
                            only_marked=ns.only_marked, country=ns.country, profile=ns.profile))

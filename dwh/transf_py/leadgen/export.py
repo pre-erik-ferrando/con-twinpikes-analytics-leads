@@ -88,6 +88,15 @@ def family_comments(reason: str | None, fluidra_brands: list[str]) -> str | None
     return reason
 
 
+def _cell_text(value):
+    """Text without the control characters Excel cannot hold (openpyxl refuses them and the whole file fails)."""
+    if not isinstance(value, str):
+        return value
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+
+    return ILLEGAL_CHARACTERS_RE.sub("", value)
+
+
 def write_xlsx(header: list[str], rows: list[list], out_dir: Path, country: str, day: date | None = None) -> Path:
     from openpyxl import Workbook
 
@@ -103,7 +112,10 @@ def write_xlsx(header: list[str], rows: list[list], out_dir: Path, country: str,
     ws.title = "Leads"
     ws.append(header)
     for r in rows:
-        ws.append(r)
+        ws.append([_cell_text(v) for v in r])
+        for cell in ws[ws.max_row]:
+            if cell.data_type == "f":          # text from Google or the model that starts with "=": kept as text
+                cell.data_type = "s"
     # Zip codes and phones stay text: Excel would drop leading zeros and the '+'.
     for col_idx, name in enumerate(header, 1):
         if name.lower() in ("zip code", "phone", "mobile", "lead code"):

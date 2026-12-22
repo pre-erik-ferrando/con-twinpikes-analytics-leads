@@ -56,9 +56,15 @@
   que se quedó a medias. Si el modelo no se puede usar (clave rechazada, sin crédito o fallan todas las peticiones), el
   enriquecimiento acaba en FAILED y sus leads siguen sin enriquecer: se arregla y se relanza Enrich, sin volver a pagar las
   respuestas recibidas. Un lead suelto que falla dos veces pasa a REVIEW técnico (DT.6.4). Un extracto de clientes cuenta
-  como el último solo cuando se ha guardado entero: si la carga se corta, sigue en uso el anterior.
+  como el último solo cuando se ha guardado entero: si la carga se corta, sigue en uso el anterior. Un enriquecimiento
+  que falla al marcar sus leads como Enriched también acaba en FAILED (antes se quedaba en COLLECTING y bloqueaba la tanda).
+  Dos `poll` en la misma máquina no corren a la vez (`.poll.lock`, el de Intelek y el de la línea de comandos); en
+  máquinas distintas no hay bloqueo: no se deja un `poll --loop` en marcha mientras Intelek tiene el suyo programado.
 - **Bloqueo por áreas**: una captación solo se rechaza si comparte áreas (la misma, una que la contiene
   o una contenida) con otra en marcha.
 - **Trazabilidad**: cada dato de la web lleva la página de la que sale, comprobada sin modelo.
+- **Webs**: el rastreo solo descarga direcciones de internet público; una web o una redirección que apunta a una
+  dirección privada, local o interna se rechaza, también en el navegador. El fichero de Salesforce guarda como texto lo que
+  empieza por «=» (nunca una fórmula) y quita los caracteres de control.
 
 Tablas por capa: [Modelo de datos](modelo_datos.md). Configuración: [Configuración](configuracion.md).

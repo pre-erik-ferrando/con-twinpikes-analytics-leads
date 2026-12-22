@@ -14,6 +14,9 @@ The HTTP layer is injectable (`fetch`), so the tests run without network.
 """
 from __future__ import annotations
 
+import functools
+import ipaddress
+import socket
 import time
 import urllib.robotparser
 from collections import deque
@@ -85,11 +88,42 @@ class CrawlResult:
     warning: str | None = None
 
 
+class NotPublic(Exception):
+    """A URL whose host is not on the public internet (private, loopback, link-local…): never fetched."""
+
+
+@functools.lru_cache(maxsize=4096)
+def _public_host(host: str) -> bool:
+    """True when every address the host resolves to is global: a listing's website (or a redirect) must not
+    lead the crawler into the network it runs in."""
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except (socket.gaierror, UnicodeError, ValueError):
+        return False
+    return bool(infos) and all(ipaddress.ip_address(i[4][0].split("%")[0]).is_global for i in infos)
+
+
+def is_public_url(url: str) -> bool:
+    parts = urlsplit(url)
+    return parts.scheme in ("http", "https") and bool(parts.hostname) and _public_host(parts.hostname)
+
+
+MAX_HOPS = 10      # redirects followed per request; the crawl's own limit (crawl_max_redirects) is checked after
+
+
 def requests_fetch(url: str, timeout: float) -> Response:
+    """GET following redirects by hand, each hop checked to be public."""
     import requests
 
-    r = requests.get(url, timeout=timeout, headers={"User-Agent": USER_AGENT}, allow_redirects=True)
-    return Response(r.url, r.status_code, r.headers.get("Content-Type", ""), r.text, len(r.history))
+    hops = 0
+    while True:
+        if not is_public_url(url):
+            raise NotPublic(url)
+        r = requests.get(url, timeout=timeout, headers={"User-Agent": USER_AGENT}, allow_redirects=False)
+        location = r.headers.get("Location")
+        if not (r.is_redirect and location) or hops >= MAX_HOPS:
+            return Response(url, r.status_code, r.headers.get("Content-Type", ""), r.text, hops)
+        url, hops = urljoin(url, location), hops + 1
 
 
 def _links(base: str, html: str) -> list[str]:
@@ -143,6 +177,8 @@ class Crawler:
             state["last"] = self.clock()
             try:
                 r = self.fetch(url, self.lim.page_timeout_s)
+            except NotPublic:                     # not on the public internet: no retry
+                return None
             except Exception:                     # noqa: BLE001 - any network error is a failure
                 r = None
             if r is not None and r.status < 500:
@@ -255,7 +291,8 @@ def playwright_renderer(url: str, lim: CrawlLimits) -> list[Page] | None:
         browser = pw.chromium.launch(headless=True)
         ctx = browser.new_context(user_agent=USER_AGENT)
         ctx.route("**/*", lambda route: route.abort() if route.request.resource_type in
-                  ("image", "font", "media") else route.continue_())
+                  ("image", "font", "media") or (route.request.url.startswith(("http://", "https://"))
+                                                  and not is_public_url(route.request.url)) else route.continue_())
         tab = ctx.new_page()
         queue, seen = deque([(url, 0)]), set()
         domain = registrable_domain(url)

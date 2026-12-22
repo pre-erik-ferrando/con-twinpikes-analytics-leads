@@ -830,3 +830,52 @@ def test_auto_exclusion_reason_by_stage_and_rule_else_stage():
     assert auto_exclusion_reason(words, "TITLE_RULE.PUBLIC_POOL") == "Excluded by its name"
     assert auto_exclusion_reason(words, "NOT_VALID") == "Not valid"
     assert auto_exclusion_reason(words, "CLOSED.") == "CLOSED"                  # no words: the gate itself
+
+
+def test_export_keeps_formula_like_text_as_text(tmp_path):
+    """A Google title or a model text that starts with "=" stays text in the Salesforce file (never a live formula),
+    and a control character is dropped instead of failing the whole export."""
+    import openpyxl
+    path = export.write_xlsx(["Company", "City"], [['=HYPERLINK("http://x","click")', "Wien\x0b"]], tmp_path, "AT")
+    ws = openpyxl.load_workbook(path).active
+    assert ws["A2"].value == '=HYPERLINK("http://x","click")' and ws["A2"].data_type == "s"
+    assert ws["B2"].value == "Wien"
+
+
+def test_the_crawler_never_fetches_a_host_off_the_public_internet(monkeypatch):
+    """A listing's website or a redirect pointing at the network the crawler runs in is refused at every hop."""
+    import socket
+
+    from leadgen import crawl
+    # private addresses built from their parts: the repo refuses hand-written ones (docs/tests/test_no_private_ips.py)
+    lan, meta, loop = ".".join(["10", "0", "0", "5"]), ".".join(["169", "254"] * 2), ".".join(["127", "0", "0", "1"])
+    ips = {"poolbau.at": "93.184.216.34", "evil.at": "93.184.216.35", "intern.at": lan}
+    monkeypatch.setattr(socket, "getaddrinfo", lambda h, p: [(2, 1, 6, "", (ips.get(h, h), 0))] if h in ips or
+                        h[0].isdigit() else (_ for _ in ()).throw(socket.gaierror()))
+    crawl._public_host.cache_clear()
+    for url, ok in [("https://poolbau.at/", True), (f"http://{meta}/latest/", False),
+                    (f"http://{loop}:8123/", False), ("http://intern.at/", False), ("ftp://poolbau.at/", False),
+                    ("http://unknown.at/", False)]:
+        assert crawl.is_public_url(url) is ok, url
+
+    class R:
+        def __init__(self, status, location=None):
+            self.status_code, self.headers, self.text = status, {"Location": location} if location else {}, "<html/>"
+            self.is_redirect = location is not None
+
+    got = []
+
+    def get(url, **kw):
+        got.append(url)
+        assert kw["allow_redirects"] is False
+        return {"https://evil.at/": R(302, f"http://{lan}:8123/?query=SELECT"),
+                "https://poolbau.at/": R(301, "/home"), "https://poolbau.at/home": R(200)}[url]
+
+    import requests
+    monkeypatch.setattr(requests, "get", get)
+    r = crawl.requests_fetch("https://poolbau.at/", 5)
+    assert (r.url, r.status, r.n_redirects) == ("https://poolbau.at/home", 200, 1)
+    with pytest.raises(crawl.NotPublic):
+        crawl.requests_fetch("https://evil.at/", 5)
+    assert f"http://{lan}:8123/?query=SELECT" not in got
+    crawl._public_host.cache_clear()

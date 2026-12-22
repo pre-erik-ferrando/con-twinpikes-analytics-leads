@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
 from pathlib import Path
 
 from . import runs
@@ -101,6 +102,11 @@ def is_test_record(c: dict, raw_postal, patterns: list[str]) -> bool:
 
 def load_customers(store, cfg, path: Path, country: str, source_system: str, subsidiary_code: str | None,
                    extract_date: str | None, loaded_by: str, sheet: str | int | None = 0) -> dict:
+    if extract_date:       # the capture computes the list's age from it: a date it cannot read would stop every capture
+        try:
+            extract_date = date.fromisoformat(extract_date.strip()).isoformat()
+        except ValueError:
+            raise ValueError(f"--extract-date {extract_date!r}: write it as YYYY-MM-DD (e.g. 2026-11-18)") from None
     mapping = cfg.source_columns(source_system)
     if not mapping:
         raise ValueError(f"no biz_cfg_source_column rows for source system {source_system}")

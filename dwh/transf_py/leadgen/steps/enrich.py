@@ -595,12 +595,14 @@ def _collect(ctx, cfg, provider, reused: list[int], direct: list[int] = ()) -> t
                    "review": sum(1 for b in processed if web.get(b, {}).get("validation") == "REVIEW"),
                    "not_valid": sum(1 for b in processed if web.get(b, {}).get("validation") == "NOT_VALID"),
                    "llm_cost_usd": actual}
+        # inside the try: a mutation that times out must not leave the run COLLECTING, which blocks every later
+        # enrichment of the batch and no resume picks up; FAILED is relaunched without paying the answers again
+        _mark_enriched(ctx, {b for b in all_ids if b in web})
+        _mark_batches(ctx)
+        mark_auto_excluded(store, ctx.country, ctx.profile)
     except BaseException as e:                # Ctrl-C too: the run must not stay COLLECTING
         ctx.set_state("FAILED", str(e) if isinstance(e, RunFailed) else f"{type(e).__name__}: {e}")
         raise
-    _mark_enriched(ctx, {b for b in all_ids if b in web})
-    _mark_batches(ctx)
-    mark_auto_excluded(store, ctx.country, ctx.profile)
     ctx.set_state("CLOSED", json.dumps(summary))
     return ctx, summary
 
