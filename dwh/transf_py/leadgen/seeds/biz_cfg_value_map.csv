@@ -34,3 +34,9 @@ country,map_name,source_value,target_value
 ,AUTO_EXCLUSION_REASON,CUSTOMER_MATCH,Already a customer
 ,AUTO_EXCLUSION_REASON,NOT_VALID,Website check: not valid
 ,AUTO_EXCLUSION_REASON,SALESFORCE_EXCLUSION,Excluded in Salesforce
+,INDUSTRY_SEGMENT,Swimming pool contractor,Pool Builder
+,INDUSTRY_SEGMENT,Schwimmbeckenbauer,Pool Builder
+,INDUSTRY_SEGMENT,Swimming pool supply store,Retailer
+,INDUSTRY_SEGMENT,Poolbedarf,Retailer
+,INDUSTRY_SEGMENT,Landscape architect,Architect
+,INDUSTRY_SEGMENT,Landschaftsarchitekt,Architect

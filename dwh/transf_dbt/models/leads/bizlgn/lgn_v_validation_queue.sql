@@ -3,7 +3,7 @@
 -- Ordered for the call: score desc, then reviews, then name (DT.7.4).
 SELECT
     l.pk_business_id, l.pk_profile, l.des_country, l.des_capture_batch_id, l.des_name,
-    l.des_subregion, l.des_quadrant, l.des_company_type, l.val_score, l.des_rating,
+    l.des_subregion, l.des_quadrant, l.des_industry_segment, l.des_company_type, l.val_score, l.des_rating,
     l.val_points_company_type, l.val_points_brands, l.val_points_zone, l.val_points_digital,
     l.val_points_contact, l.val_points_reviews, l.des_why, l.des_competitor_brands, l.des_fluidra_brands,
     l.des_contact_name, l.des_email, l.des_phone, l.des_website, l.des_crawl_status, l.des_web_validation,

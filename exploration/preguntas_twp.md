@@ -28,6 +28,7 @@ Ajustes del filtro enviados el 24-11:
 
 ## Por enviar
 
+- **Segmento de industria (22-12).** Lo sacamos de la categoría principal de la ficha de Google (la primera). ¿O de cualquiera de sus categorías? En ese caso, si un negocio tiene varias, ¿qué segmento gana?
 - **Criterio de foco del perfil ideal (01-12).** La facturación (≥30–50 %) no se ve en la web: usamos «la piscina
   es claramente una de sus actividades principales, no algo puntual». ¿Les vale?
 - **Key accounts gestionados centralmente (01-12).** ¿Cuáles son? Necesitamos la lista para excluirlos; el modelo

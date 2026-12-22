@@ -1,7 +1,7 @@
 {{ config(materialized='view') }}
 -- One real business (DT.4.2): the master listing (most filled fields, then most reviews, then the first place_id,
 -- as identity.pick_master) governs name,
--- address, coordinates and website; categories are the union; reviews the maximum, with that listing's
+-- address, coordinates, website and main category; categories are the union; reviews the maximum, with that listing's
 -- rating (a tie: the last place_id, as state.business_views). Closed only if every listing is.
 SELECT
     bp.business_id                                                            AS business_id,
@@ -20,6 +20,7 @@ SELECT
     argMin(p.subregion_code, (-toInt64(p.n_filled), -toInt64(coalesce(p.reviews_count, 0)), p.place_id))      AS subregion_code,
     argMin(p.municipality_code, (-toInt64(p.n_filled), -toInt64(coalesce(p.reviews_count, 0)), p.place_id))   AS municipality_code,
     argMin(p.owner_description, (-toInt64(p.n_filled), -toInt64(coalesce(p.reviews_count, 0)), p.place_id))   AS owner_description,
+    argMin(p.main_category, (-toInt64(p.n_filled), -toInt64(coalesce(p.reviews_count, 0)), p.place_id))       AS main_category,
     groupUniqArrayArray(p.categories)                                         AS categories,
     -- what the filter reads (lgn_f_rule_evaluation): the master's texts and every listing's categories
     argMin(p.name_norm, (-toInt64(p.n_filled), -toInt64(coalesce(p.reviews_count, 0)), p.place_id))           AS name_norm,

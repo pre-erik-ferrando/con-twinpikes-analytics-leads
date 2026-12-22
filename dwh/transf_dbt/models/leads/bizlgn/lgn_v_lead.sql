@@ -31,6 +31,21 @@ country_words AS (
     WHERE vm.map_name = 'AUTO_EXCLUSION_REASON' AND isNotNull(vm.country)
     GROUP BY vm.country
 ),
+-- des_industry_segment (TWP, 22-12-2026): the business's main Google category (its master listing's) through
+-- biz_cfg_value_map INDUSTRY_SEGMENT, as Google names it in the area's language, case ignored; the lead's
+-- country's rows before the common ones; 'Other' when no row matches.
+(
+    SELECT mapFromArrays(groupArray(lowerUTF8(toString(vm.source_value))), groupArray(toString(vm.target_value)))
+    FROM {{ ref('lgn_a_value_map') }} AS vm
+    WHERE vm.map_name = 'INDUSTRY_SEGMENT' AND isNull(vm.country)
+) AS segment_words,
+country_segments AS (
+    SELECT toString(vm.country) AS country,
+           mapFromArrays(groupArray(lowerUTF8(toString(vm.source_value))), groupArray(toString(vm.target_value))) AS words
+    FROM {{ ref('lgn_a_value_map') }} AS vm
+    WHERE vm.map_name = 'INDUSTRY_SEGMENT' AND isNotNull(vm.country)
+    GROUP BY vm.country
+),
 leads AS (
     SELECT
         coalesce(al.surviving_id, cbl.business_id)        AS business_id,
@@ -102,6 +117,8 @@ SELECT
     if(e.vat_check_status = 'VALID', e.vat_id, NULL)                  AS des_vat_id,
     -- what Google and the website say
     arrayStringConcat(b.categories, ', ')                             AS des_categories,
+    coalesce(nullIf(cs.words[lowerUTF8(coalesce(b.main_category, ''))], ''),
+             nullIf(segment_words[lowerUTF8(coalesce(b.main_category, ''))], ''), 'Other') AS des_industry_segment,
     b.owner_description                                               AS des_owner_description,
     e.validation                                                      AS des_web_validation,
     e.review_reason                                                   AS des_review_reason,
@@ -182,4 +199,5 @@ LEFT JOIN {{ ref('lgn_a_search_area') }} AS sa
        ON sa.country = l.country AND sa.admin_code = b.subregion_code AND sa.level = 'SUBREGION'
 LEFT JOIN {{ ref('lgn_a_strategic_zone') }} AS z ON z.country = l.country AND z.admin_code = b.subregion_code
 LEFT JOIN country_words AS cw ON cw.country = toString(l.country)
+LEFT JOIN country_segments AS cs ON cs.country = toString(l.country)
 SETTINGS join_use_nulls = 1, join_algorithm = 'hash'

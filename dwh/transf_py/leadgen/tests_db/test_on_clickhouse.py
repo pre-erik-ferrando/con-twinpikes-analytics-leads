@@ -716,6 +716,22 @@ def test_map_codes_match_intelek_maps(ch):
         assert q("SELECT " + sql).result_rows == [(want,)], (c, code)
 
 
+def test_industry_segment_follows_the_main_google_category(ch):
+    """des_industry_segment (TWP, 22-12-2026): the main Google category through biz_cfg_value_map INDUSTRY_SEGMENT,
+    case ignored, 'Other' for anything else; in lgn_v_lead, lgn_v_run_lead and lgn_v_validation_queue."""
+    run_capture(ch, FakeCapturer([item("p931", "Segment Bau", ["Schwimmbeckenbauer", "Poolbedarf"], "https://seg-bau.at"),
+                                  item("p932", "Segment Shop", ["POOLBEDARF"], "https://seg-shop.at"),
+                                  item("p933", "Segment Garten", ["Landschaftsgestalter"], "https://seg-garten.at")]),
+                CaptureRequest("AT", "POOL_SPECIALIST", ["AT-501"], ["Poolbau"], "ops", 20, approve_stale_extract=True))
+    q = ch.client.query
+    want = {"Segment Bau": "Pool Builder", "Segment Shop": "Retailer", "Segment Garten": "Other"}
+    for view in ("lgn_v_lead", "lgn_v_run_lead"):
+        got = dict(q(f"SELECT des_name, des_industry_segment FROM fld_bizlgn.{view} "
+                     "WHERE des_name LIKE 'Segment %'").result_rows)
+        assert got == want, view
+    assert "des_industry_segment" in {c for (c, *_) in q("DESCRIBE fld_bizlgn.lgn_v_validation_queue").result_rows}
+
+
 def test_validation_ids_are_stored_as_text_and_read_as_numbers(ch):
     """Intelek edits biz_lead_validation in the browser, which rounds numbers above 2^53: its business ids are
     text there; the engine works with the number and lgn_f_validation reads it as one."""
