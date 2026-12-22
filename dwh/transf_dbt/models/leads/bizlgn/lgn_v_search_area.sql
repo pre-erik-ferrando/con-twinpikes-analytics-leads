@@ -24,6 +24,8 @@ SELECT
     a.region_name            AS des_region,
     a.area_name              AS des_subregion,
     a.admin_code             AS des_subregion_code,
+    {{ lgn_subregion_map_code('a.country', 'a.admin_code') }} AS des_subregion_map_code,   -- Intelek's maps
+    {{ lgn_region_map_code('a.country', 'a.admin_code') }} AS des_region_map_code,
     {{ lgn_language_name('a.default_language') }} AS des_language,
     z.quadrant               AS des_quadrant,
     l.capture_batch_id       AS des_last_capture_batch_id,

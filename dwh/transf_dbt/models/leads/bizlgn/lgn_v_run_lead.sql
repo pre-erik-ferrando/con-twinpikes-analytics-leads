@@ -73,6 +73,7 @@ UNION ALL
     area rows do not read it (a third copy of lgn_v_lead makes the query plan too big for ClickHouse) -#}
 {%- set geo = {'des_region': 'a.des_region', 'des_subregion': 'a.des_subregion',
                'des_subregion_code': 'a.des_subregion_code', 'des_quadrant': 'a.des_quadrant',
+               'des_subregion_map_code': 'a.des_subregion_map_code', 'des_region_map_code': 'a.des_region_map_code',
                'des_language': 'a.des_language'} -%}
 {%- set lead_cols = [] -%}
 {%- if execute -%}

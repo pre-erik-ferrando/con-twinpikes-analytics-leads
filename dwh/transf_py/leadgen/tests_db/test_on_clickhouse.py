@@ -687,6 +687,35 @@ def test_languages_are_stored_by_name_and_read_as_codes(ch):
     assert q("SELECT countIf(isNull(des_language)) FROM fld_bizlgn.lgn_v_run_lead WHERE des_row_type = 'AREA'").result_rows == [(0,)]
 
 
+def test_map_codes_match_intelek_maps(ch):
+    """des_subregion_map_code / des_region_map_code: the keys of Intelek's DACH maps (macros/map_code.sql), the region
+    derived from the district code: AT's first digit, DE's first two, CH's code divided by 100 (BFS canton order)."""
+    de = dict(enumerate("SH HH NI HB NW HE RP BW BY SL BE BB MV SN ST TH".split(), 1))
+    chs = dict(enumerate("ZH BE LU UR SZ OW NW GL ZG FR SO BS BL SH AR AI SG GR AG TG TI VD VS NE GE JU".split(), 1))
+    region = {"AT": lambda c: f"AT-{c[0]}", "DE": lambda c: f"DE-{de[int(c[:2])]}",
+              "CH": lambda c: f"CH-{chs[int(c) // 100]}"}
+    q = ch.client.query
+    rows = q("SELECT toString(des_country), des_subregion_code, des_subregion_map_code, des_region_map_code "
+             "FROM fld_bizlgn.lgn_v_search_area").result_rows
+    assert rows
+    for c, code, sub, reg in rows:
+        assert (sub, reg) == (f"{c}-{code}", region[c](code)), (c, code)
+    assert ("AT-501", "AT-5") in q("SELECT des_subregion_map_code, des_region_map_code FROM fld_bizlgn.lgn_v_lead "
+                                   "WHERE des_subregion_code = '501'").result_rows
+    assert q("SELECT count() FROM fld_bizlgn.lgn_v_run_lead WHERE des_row_type = 'AREA' "
+             "AND (isNull(des_subregion_map_code) OR isNull(des_region_map_code))").result_rows == [(0,)]
+    # the macro's SQL on codes of the three countries, whose areas the test database may not hold
+    import re
+    text = (Path(__file__).resolve().parents[3] / "transf_dbt" / "macros" / "map_code.sql").read_text()
+    body = re.search(r"macro lgn_region_map_code\(country, code\) -%\}(.*?)\{%- endmacro", text, re.S).group(1)
+    samples = [("AT", "207"), ("DE", "09184"), ("DE", "16077"), ("CH", "1901"), ("CH", "101"), ("CH", "2604"),
+               ("DE", None), ("BE", "11000")]
+    for c, code in samples:
+        sql = body.replace("{{ country }}", f"'{c}'").replace("{{ code }}", "NULL" if code is None else f"'{code}'")
+        want = region[c](code) if code and c in region else None
+        assert q("SELECT " + sql).result_rows == [(want,)], (c, code)
+
+
 def test_validation_ids_are_stored_as_text_and_read_as_numbers(ch):
     """Intelek edits biz_lead_validation in the browser, which rounds numbers above 2^53: its business ids are
     text there; the engine works with the number and lgn_f_validation reads it as one."""

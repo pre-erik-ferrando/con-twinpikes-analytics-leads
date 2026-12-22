@@ -75,6 +75,8 @@ SELECT
     b.city                                                            AS des_city,
     b.postal_code                                                     AS des_postal_code,
     b.subregion_code                                                  AS des_subregion_code,
+    {{ lgn_subregion_map_code('l.country', 'b.subregion_code') }}     AS des_subregion_map_code,   -- Intelek's maps
+    {{ lgn_region_map_code('l.country', 'b.subregion_code') }}        AS des_region_map_code,
     sa.area_name                                                      AS des_subregion,
     sa.region_name                                                    AS des_region,
     {{ lgn_language_name('sa.default_language') }}                    AS des_language,   -- the subregion's
