@@ -42,7 +42,7 @@ SELECT                                     -- every name explicit: a column of b
     concat(toString(r.des_country), ' - ', l.des_region, ' - ', l.des_subregion) AS des_country_region_subregion,
     r.des_profile AS des_profile,
     if(o.capture_batch_id IS NULL, r.des_capture_batch_id, o.capture_batch_id) AS des_capture_batch_id,
-    CAST(NULL AS Nullable(DateTime64(3))) AS dt_last_captured_at,
+    {{ lgn_local('CAST(NULL AS Nullable(DateTime64(3)))') }} AS dt_last_captured_at,
     r.des_requested_by AS des_requested_by, r.dt_requested_at AS dt_requested_at,
     r.dt_last_change AS dt_last_change, r.des_message AS des_message,
     r.imp_estimated_usd AS imp_estimated_usd, r.imp_actual_usd AS imp_actual_usd,

@@ -147,11 +147,11 @@ SELECT
     l.capture_batch_id                                                AS des_capture_batch_id,
     -- captured: the batch above; enriched: the latest website analysis; last validated: of the whole batch, the
     -- same for all its leads, decided or not (the date of each decision is in lgn_f_validation)
-    cb.captured_at                                                    AS dt_captured_at,
-    e.enriched_at                                                     AS dt_enriched_at,
-    bv.last_validated_at                                              AS dt_last_validated_at,
-    l.first_captured_at                                               AS dt_first_captured_at,
-    b.last_seen_at                                                    AS dt_last_seen_at
+    {{ lgn_local('cb.captured_at') }}                                     AS dt_captured_at,
+    {{ lgn_local('e.enriched_at') }}                                      AS dt_enriched_at,
+    {{ lgn_local('bv.last_validated_at') }}                               AS dt_last_validated_at,
+    {{ lgn_local('l.first_captured_at') }}                                AS dt_first_captured_at,
+    {{ lgn_local('b.last_seen_at') }}                                     AS dt_last_seen_at
 FROM leads AS l
 LEFT JOIN (SELECT c.capture_batch_id AS capture_batch_id, min(c.captured_at) AS captured_at
            FROM {{ source('ops', 'capture_batch') }} AS c GROUP BY c.capture_batch_id) AS cb

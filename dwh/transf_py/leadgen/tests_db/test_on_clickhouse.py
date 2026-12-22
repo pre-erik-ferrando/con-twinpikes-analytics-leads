@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from datetime import timezone
 from pathlib import Path
 
 import pytest
@@ -152,12 +153,15 @@ def test_the_three_dates_of_a_lead_and_its_score_in_the_validation_table(ch):
     assert last() == [(None,)]                                  # the batch's: one value for all its leads
     assert record_validated(ch, "AT", "POOL_SPECIALIST", "r") >= 1
     first = at()
-    assert first[0][0] is not None and last() == first
+    shown = last()[0][0]                                        # the view shows it on the local clock, the same instant
+    assert shown.tzinfo is not None and str(shown.tzinfo) == ddl.LOCAL_TZ
+    utc = lambda: [(x if x is None else x.astimezone(timezone.utc).replace(tzinfo=None),) for (x,) in last()]  # noqa: E731
+    assert first[0][0] is not None and utc() == first
     assert q("SELECT count() FROM fld_bizlgn.lgn_v_lead WHERE isNotNull(dt_last_validated_at) "
              "AND ifNull(des_decision, 'Pending') = 'Pending'").result_rows[0][0] > 0      # leads not decided too
     assert record_validated(ch, "AT", "POOL_SPECIALIST", "r") == 0 and at() == first
     ch.update("biz_lead_validation", v["row"], {"decision": "Pending"})
-    assert at() == [(None,)] and last() == first                # reopened: the batch keeps its last validation
+    assert at() == [(None,)] and utc() == first                 # reopened: the batch keeps its last validation
     ch.update("biz_lead_validation", v["row"], {"decision": "Approved"})
     assert at() == first
 

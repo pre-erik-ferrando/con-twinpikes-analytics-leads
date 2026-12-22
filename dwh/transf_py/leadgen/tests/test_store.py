@@ -99,3 +99,14 @@ def test_select_translates_names_and_binds_parameters():
     assert sql.startswith("SELECT pk_business_id AS business_id, des_decision AS decision FROM fld_bizlgn.")
     assert "pk_business_id IN %(p0)s" in sql and "des_country = %(p1)s" in sql and "des_comment IS NULL" in sql
     assert params == {"p0": ["1", "2"], "p1": "AT"}      # ids as text: Intelek's browser rounds big numbers
+
+
+def test_enriched_at_text_is_on_the_local_clock():
+    """biz_lead_validation.enriched_at is text: written on the users' clock (Europe/Berlin), one hour ahead of UTC in
+    winter and two in summer."""
+    from datetime import datetime, timezone
+
+    from leadgen.store import _local
+
+    assert _local(datetime(2026, 12, 22, 8, 49, 36)).strftime("%Y-%m-%d %H:%M:%S") == "2026-12-22 09:49:36"
+    assert _local(datetime(2026, 7, 1, 8, 0, tzinfo=timezone.utc)).strftime("%H:%M") == "10:00"

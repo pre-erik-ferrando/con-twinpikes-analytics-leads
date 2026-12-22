@@ -31,8 +31,8 @@ SELECT
     any(r.profile)                                      AS des_profile,
     argMax(r.capture_batch_id, r.inserted_at)           AS des_capture_batch_id,
     argMin(r.requested_by, r.inserted_at)               AS des_requested_by,
-    min(r.inserted_at)                                  AS dt_requested_at,
-    max(r.inserted_at)                                  AS dt_last_change,
+    {{ lgn_local('min(r.inserted_at)') }}               AS dt_requested_at,
+    {{ lgn_local('max(r.inserted_at)') }}               AS dt_last_change,
     argMax(r.message, r.inserted_at)                    AS des_message,
     any(k.estimated_usd)                                AS imp_estimated_usd,
     any(k.actual_usd)                                   AS imp_actual_usd

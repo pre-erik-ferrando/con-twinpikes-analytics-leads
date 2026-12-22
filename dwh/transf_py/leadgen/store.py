@@ -111,6 +111,13 @@ def _utc(value):
     return value.replace(tzinfo=timezone.utc) if isinstance(value, datetime) and value.tzinfo is None else value
 
 
+def _local(value: datetime) -> datetime:
+    """A date on the users' clock (ddl.LOCAL_TZ); one without a zone is the server's, UTC."""
+    from zoneinfo import ZoneInfo
+
+    return _utc(value).astimezone(ZoneInfo(ddl.LOCAL_TZ))
+
+
 def _from_physical(table: ddl.Table, name: str, value):
     c = table.col(name)
     if c.language:
@@ -220,7 +227,7 @@ class MemoryStore:
         out = {}
         for r in self.select("web_validation_out", {"country": country, "profile": profile,
                                                     "business_id": list(business_ids)}):
-            at = r["enriched_at"].strftime("%Y-%m-%d %H:%M:%S")
+            at = _local(r["enriched_at"]).strftime("%Y-%m-%d %H:%M:%S")
             old = out.get(r["business_id"], {}).get("enriched_at") or ""
             out[r["business_id"]] = {"enriched_at": max(at, old), "score": None}
         return out
@@ -359,13 +366,13 @@ class ClickHouseStore:
         return out
 
     def lead_facts(self, country, profile, business_ids) -> dict[int, dict]:
-        """business_id -> enriched_at (text, to the second, in the server's time zone) and score, as lgn_v_lead
+        """business_id -> enriched_at (text, to the second, on the users' clock, ddl.LOCAL_TZ) and score, as lgn_v_lead
         shows them, for the leads with a website analysis."""
         ids = [int(b) for b in business_ids]
         if not ids:
             return {}
         rows = self.client.query(
-            f"SELECT e.business_id, toString(toDateTime(e.enriched_at)), s.total "
+            f"SELECT e.business_id, toString(toDateTime(e.enriched_at, '{ddl.LOCAL_TZ}')), s.total "
             f"FROM {ddl.DB['crp']}.lgn_d_enrichment AS e LEFT JOIN {ddl.DB['biz']}.lgn_f_score AS s "
             "ON s.business_id = e.business_id AND s.profile = e.profile "
             "WHERE e.country = %(c)s AND e.profile = %(p)s AND e.business_id IN %(ids)s",

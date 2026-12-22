@@ -37,8 +37,8 @@ SELECT
     s.category_normalized                    AS pk_category_normalized,
     any(s.category)                          AS des_category,
     uniqExact(s.place_id)                    AS val_listings,
-    min(s.first_seen_at)                     AS dt_first_seen,
-    max(s.last_seen_at)                      AS dt_last_seen
+    {{ lgn_local('min(s.first_seen_at)') }} AS dt_first_seen,
+    {{ lgn_local('max(s.last_seen_at)') }}  AS dt_last_seen
 FROM seen AS s
 WHERE notEmpty(s.category_normalized)
   AND (s.place_id, s.category_normalized) NOT IN (SELECT c.place_id, c.category_normalized FROM classified AS c)

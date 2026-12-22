@@ -36,6 +36,10 @@ LC = "LowCardinality(String)"
 # Annex A writes Nullable(LowCardinality(String)); ClickHouse only accepts the nesting the other way round.
 NLC = "LowCardinality(Nullable(String))"
 TS = "DateTime64(3)"
+# Dates are stored as instants; the tables Intelek reads (style A) show them on this clock, the users' (DACH, and
+# Madrid: the same rules). Engine tables stay on the server's (UTC). A column's time zone changes only how it is
+# read and written as text, so it applies to the rows already stored.
+LOCAL_TZ = "Europe/Berlin"
 
 
 STAMPS = {"capture_batch": "captured_at", "capture_batch_lead": "captured_at", "web_validation_out": "enriched_at",
@@ -443,10 +447,17 @@ ALL_TABLES: dict[str, Table] = {**CONFIG_TABLES, **WRITEBACK_TABLES, **LANDING_T
 
 
 # --------------------------------------------------------------------------- DDL
+def sql_type(t: Table, c: Col) -> str:
+    """The column's ClickHouse type: in the tables Intelek reads, a date carries LOCAL_TZ."""
+    if t.style_a and c.type in ("DateTime", TS):
+        return f"DateTime('{LOCAL_TZ}')" if c.type == "DateTime" else f"DateTime64(3, '{LOCAL_TZ}')"
+    return c.type
+
+
 def create_table_sql(t: Table) -> str:
     cols = []
     for c in t.columns:
-        line = f"    {t.physical(c.name)} {c.type}"
+        line = f"    {t.physical(c.name)} {sql_type(t, c)}"
         if c.default is not None:
             line += f" DEFAULT {c.default}"
         cols.append(line)

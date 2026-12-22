@@ -112,3 +112,22 @@ def test_the_root_requirements_are_the_engines():
     """Intelek installs requirements.txt from the repository root: it must be the engine's, unchanged."""
     here = Path(__file__).resolve().parents[1]
     assert (here.parents[2] / "requirements.txt").read_text() == (here / "requirements.txt").read_text()
+
+
+def test_dates_intelek_reads_are_on_the_local_clock():
+    """The tables Intelek reads show their dates in ddl.LOCAL_TZ; the engine's keep the server's (UTC); the dbt
+    macro that converts the views' dates names the same zone."""
+    for t in ddl.ALL_TABLES.values():
+        for c in t.columns:
+            if c.type in ("DateTime", ddl.TS):
+                assert (f"'{ddl.LOCAL_TZ}'" in ddl.sql_type(t, c)) == t.style_a, (t.name, c.name)
+    assert f"DateTime64(3, '{ddl.LOCAL_TZ}')" in ddl.create_table_sql(ddl.ALL_TABLES["biz_run_request"])
+    macro = Path(__file__).resolve().parents[3] / "transf_dbt" / "macros" / "local_time.sql"
+    assert re.search(r"macro lgn_local_tz\(\) %\}" + re.escape(ddl.LOCAL_TZ) + r"\{%", macro.read_text())
+    views = Path(__file__).resolve().parents[3] / "transf_dbt" / "models" / "leads" / "bizlgn"
+    for v in views.glob("lgn_v_*.sql"):
+        for line in v.read_text().splitlines():
+            for expr, name in re.findall(r"(\S+)\s+AS (dt_\w+)", line):
+                # NULL, or a date another view already converted (r.dt_…, a.dt_…)
+                if expr != "NULL" and not re.match(r"\w+\.dt_", expr):
+                    assert "lgn_local" in line, (v.name, name)

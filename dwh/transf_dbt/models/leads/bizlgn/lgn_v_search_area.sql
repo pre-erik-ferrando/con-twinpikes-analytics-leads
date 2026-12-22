@@ -27,7 +27,7 @@ SELECT
     {{ lgn_language_name('a.default_language') }} AS des_language,
     z.quadrant               AS des_quadrant,
     l.capture_batch_id       AS des_last_capture_batch_id,
-    l.captured_at            AS dt_last_captured_at
+    {{ lgn_local('l.captured_at') }} AS dt_last_captured_at
 FROM {{ ref('lgn_a_search_area') }} AS a
 LEFT JOIN {{ ref('lgn_a_strategic_zone') }} AS z
        ON z.country = a.country AND z.admin_code = a.admin_code AND z.admin_level = 'SUBREGION'
