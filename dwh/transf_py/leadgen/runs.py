@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from .domain import TERMINAL_RUN_STATES
@@ -40,6 +42,22 @@ def check_transition(current: str | None, new: str) -> None:
         return
     if new not in TRANSITIONS[current]:
         raise TransitionError(f"{current} -> {new} is not allowed")
+
+
+# Where the runs started now are launched (domain.LAUNCH_SOURCES): set by leadgen.py's entry points; None outside them.
+LAUNCHED_FROM: ContextVar[str | None] = ContextVar("launched_from", default=None)
+
+
+@contextmanager
+def launched_from(source: str, force: bool = False):
+    """The runs started inside are launched from `source`; without `force`, only if no entry point said it before
+    (the command line calls some of Intelek's functions: its runs stay CLI)."""
+    token = LAUNCHED_FROM.set(source) if force or LAUNCHED_FROM.get() is None else None
+    try:
+        yield
+    finally:
+        if token is not None:
+            LAUNCHED_FROM.reset(token)
 
 
 def new_id(prefix: str) -> str:

@@ -129,6 +129,8 @@ RUN_STATES = ("REQUESTED", "SNAPSHOT_FROZEN", "NEEDS_APPROVAL", "RUNNING", "AWAI
 TERMINAL_RUN_STATES = ("CLOSED", "FAILED", "CANCELLED")
 APPROVAL_TYPES = ("COST", "STALE_CUSTOMER_EXTRACT")
 CAPTURE_SOURCES = ("SEARCH", "IMPORT")
+# Where a run was launched (ours, 24-12-2026): a task or a request of Intelek, or the command line (leadgen.py).
+LAUNCH_SOURCES = ("INTELEK", "CLI")
 # What a file loaded into landing.upload_file is (one table for every uploaded file).
 UPLOAD_KINDS = ("CUSTOMER_EXTRACT", "SF_STATUS", "IMPORT_LIST")
 # An identity event (business_identity_out): a business absorbed by another (ALIAS), that merge undone

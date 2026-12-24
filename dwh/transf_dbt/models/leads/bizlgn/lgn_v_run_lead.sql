@@ -43,7 +43,7 @@ SELECT                                     -- every name explicit: a column of b
     r.des_profile AS des_profile,
     if(o.capture_batch_id IS NULL, r.des_capture_batch_id, o.capture_batch_id) AS des_capture_batch_id,
     {{ lgn_local('CAST(NULL AS Nullable(DateTime64(3)))') }} AS dt_last_captured_at,
-    r.des_requested_by AS des_requested_by, r.dt_requested_at AS dt_requested_at,
+    r.des_requested_by AS des_requested_by, r.des_launched_from AS des_launched_from, r.dt_requested_at AS dt_requested_at,
     r.dt_last_change AS dt_last_change, r.des_message AS des_message,
     r.imp_estimated_usd AS imp_estimated_usd, r.imp_actual_usd AS imp_actual_usd,
     l.* EXCEPT (des_country, des_capture_batch_id)
@@ -59,7 +59,7 @@ SELECT
     NULL AS pk_run_id, NULL AS des_run_type, NULL AS des_state, l.des_country AS des_country,
     concat(toString(l.des_country), ' - ', l.des_region, ' - ', l.des_subregion) AS des_country_region_subregion,
     l.pk_profile AS des_profile, l.des_capture_batch_id AS des_capture_batch_id, NULL AS dt_last_captured_at,
-    NULL AS des_requested_by,
+    NULL AS des_requested_by, NULL AS des_launched_from,
     NULL AS dt_requested_at, NULL AS dt_last_change, NULL AS des_message, NULL AS imp_estimated_usd,
     NULL AS imp_actual_usd,
     l.* EXCEPT (des_country, des_capture_batch_id)
@@ -86,7 +86,7 @@ SELECT
     NULL AS pk_run_id, NULL AS des_run_type, NULL AS des_state, a.des_country AS des_country,
     concat(toString(a.des_country), ' - ', a.des_region, ' - ', a.des_subregion) AS des_country_region_subregion,
     NULL AS des_profile, a.des_last_capture_batch_id AS des_capture_batch_id,
-    a.dt_last_captured_at AS dt_last_captured_at, NULL AS des_requested_by,
+    a.dt_last_captured_at AS dt_last_captured_at, NULL AS des_requested_by, NULL AS des_launched_from,
     NULL AS dt_requested_at, NULL AS dt_last_change, NULL AS des_message, NULL AS imp_estimated_usd,
     NULL AS imp_actual_usd
     {%- for c in lead_cols %},

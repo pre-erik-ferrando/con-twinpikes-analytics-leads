@@ -293,7 +293,7 @@ def _poll_lock():
 def poll(credentials_dwh=None, apify_token=None, openai_api_key=None, anthropic_api_key=None) -> list[dict]:
     """One pass of the orchestrator (DT.9.1, DT.9.4): new requests, COMPLETE runs' second phase and,
     every batch_poll_interval_min, the model's batches. For Intelek to schedule every run_request_poll_interval_s."""
-    with redact.errors():
+    with redact.errors(), runs.launched_from("INTELEK"):   # its runs, unless the command line called it
         _credentials(credentials_dwh, apify_token or _runner_value("apify_token"),
                      openai_api_key or _runner_value("openai_api_key"),
                      anthropic_api_key or _runner_value("anthropic_api_key"))
@@ -368,7 +368,7 @@ def save_validation(by: str | None = None, credentials_dwh=None) -> dict:
     """3. Save of the validation (DT.8.1): every lead still To review becomes Approved, in every capture batch (the
     client's, 15-12-2026: no batch to choose), and every decision new since the last save gets its date
     (lgn_f_validation.validated_at; the batch's last one is lgn_v_lead.dt_last_validated_at). Per batch from the command line: approve-rest --capture-batch."""
-    with redact.errors():
+    with redact.errors(), runs.launched_from("INTELEK"):   # its runs, unless the command line called it
         _credentials(credentials_dwh)
         return _save_validation(store(), _who(by))
 
@@ -404,7 +404,7 @@ def _save_validation(st, by: str, capture_batch: str | None = None) -> dict:
 def export(capture_batch: str | None = None, out: str = "exports", by: str | None = None,
            credentials_dwh=None) -> dict:
     """4. Export of the batch's approved leads: the Salesforce file; they become Published."""
-    with redact.errors():
+    with redact.errors(), runs.launched_from("INTELEK"):   # its runs, unless the command line called it
         from leadgen.steps.export import run_export
         capture_batch = _batch(capture_batch)
         _credentials(credentials_dwh)
@@ -417,7 +417,7 @@ def enrich(country: str | None = None, profile: str | None = None, llm_mode: str
     """2. Enrichment of the capture batches Sales Ops marked val_enrich = Yes in biz_capture_batch, without the leads
     they excluded (the client's, 16-12-2026): one run per country that has marks (or only `country`). Above the cost threshold
     a run waits in NEEDS_APPROVAL until approve-cost and resume (command line)."""
-    with redact.errors():
+    with redact.errors(), runs.launched_from("INTELEK"):   # its runs, unless the command line called it
         from leadgen import domain as D
         from leadgen.steps.common import batch_leads
         _credentials(credentials_dwh, None, openai_api_key or _runner_value("openai_api_key"),
@@ -450,7 +450,7 @@ def capture(country: str | None = None, region: str | None = None, subregion: st
     default_max_places_per_search and subdivide_default (run parameters), profile POOL_SPECIALIST. Above the cost
     threshold, or without any customer extract, the run waits in NEEDS_APPROVAL until it is
     approved and resumed from the command line (approve-extract / approve-cost, resume). An old extract only warns."""
-    with redact.errors():
+    with redact.errors(), runs.launched_from("INTELEK"):   # its runs, unless the command line called it
         from leadgen.steps.capture import CaptureRequest, run_capture
         _credentials(credentials_dwh, apify_token or _runner_value("apify_token"))
         country = _one(country or _runner_value("country"), "Country")
@@ -513,6 +513,11 @@ def _launch(st, req: dict) -> dict:
     """A biz_run_request row (DT.9.1, Annex A) launched as its run. A request that fails before its run exists
     is recorded as a FAILED run with the reason, so it is not launched again."""
     rid, by, kind = str(req["request_id"]), req["requested_by"], req["run_type"]
+    with runs.launched_from("INTELEK", force=True):          # only Intelek writes requests, whoever polls
+        return _launch_request(st, req, rid, by, kind)
+
+
+def _launch_request(st, req: dict, rid: str, by: str, kind: str) -> dict:
     try:
         if kind == "COMPLETE":
             return _complete(st, req["country"], req["profile"], req["area_ids"], req["search_terms"], by,
@@ -563,6 +568,12 @@ def poll_once(st, batches: bool = True) -> list[dict]:
 
 
 def cmd(ns) -> int:
+    """A command line command: its runs are launched from CLI, also those it starts through Intelek's functions."""
+    with runs.launched_from("CLI", force=True):
+        return _cmd(ns)
+
+
+def _cmd(ns) -> int:
     c = ns.command
     if c == "dbt":
         env = {**os.environ, "DBT_CH_SCHEMA": os.environ.get("DBT_CH_SCHEMA", ddl.DB["landing"])}

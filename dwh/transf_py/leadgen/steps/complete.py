@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 from .. import cost, llm, runs
 from ..config import precheck
-from ..state import RunContext, resume_context
+from ..state import RunContext, launch_source, resume_context
 from ..store import ENGINE_VIEWS
 from .capture import (CaptureRequest, RunFailed, _queries, _running_areas, extract_check, resume_capture,
                       run_capture)
@@ -82,7 +82,8 @@ def _estimate(store, run_id: str) -> float:
 
 def start(store, engine: Engine, req: CompleteRequest) -> tuple[RunContext, dict]:
     """DT.9.1's start: snapshot, checks and the estimate of the whole run; then phase A, or NEEDS_APPROVAL."""
-    ctx = RunContext(store, runs.new_id("run"), "COMPLETE", req.country, req.profile, req.requested_by)
+    ctx = RunContext(store, runs.new_id("run"), "COMPLETE", req.country, req.profile, req.requested_by,
+                     launched_from=launch_source(store, req.request_id))
     ctx.set_state("REQUESTED", request=dict(req.__dict__))
     ctx.freeze_snapshot()
     ctx.set_state("SNAPSHOT_FROZEN")

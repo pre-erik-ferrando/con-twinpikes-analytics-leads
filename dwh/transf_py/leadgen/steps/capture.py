@@ -21,7 +21,7 @@ from ..identity import Business, Listing, assign, resolve_alias
 from ..normalize import (name_keys, normalize_category, normalize_phone, normalize_postal_code, normalize_text,
                          registrable_domain)
 from ..state import (resume_context, RunContext, business_views, customer_index, extract_age_days, links, aliases,
-                     sync_human_decisions, current_validations)
+                     launch_source, sync_human_decisions, current_validations)
 from ..store import ENGINE_VIEWS
 from .common import (area_index, current_web, enrich_estimates, enrichable, facts_from_google, lead_cards, mark_auto_excluded, place_text,
                      run_filter, run_match)
@@ -73,7 +73,8 @@ def _running_areas(store, exclude_run: str) -> dict[str, list[str]]:
 def start(store, run_type: str, req: CaptureRequest) -> tuple[RunContext, object]:
     """REQUESTED -> SNAPSHOT_FROZEN -> checks. Returns the context and the run's configuration."""
     ctx = RunContext(store, runs.new_id("run"), run_type, req.country, req.profile, req.requested_by,
-                     capture_batch_id=runs.new_id("cb"))
+                     capture_batch_id=runs.new_id("cb"),
+                     launched_from=launch_source(store, req.request_id, req.parent_run_id))
     ctx.set_state("REQUESTED", request={k: v for k, v in req.__dict__.items() if k != "import_rows"})
     sync_human_decisions(ctx)
     ctx.freeze_snapshot()
@@ -309,7 +310,8 @@ def evaluate_capture(ctx: RunContext, cfg, business_ids: set[int], source: str, 
     store.insert("capture_batch", [{"capture_batch_id": ctx.capture_batch_id, "run_id": ctx.run_id,
                                     "country": ctx.country, "profile": ctx.profile, "source": source,
                                     "area_ids": area_ids, "terms": terms, "import_file_id": import_file_id,
-                                    "snapshot_id": ctx.snapshot_id, "requested_by": ctx.requested_by}])
+                                    "snapshot_id": ctx.snapshot_id, "requested_by": ctx.requested_by,
+                                    "launched_from": ctx.launched_from}])
     store.insert("capture_batch_lead", [{"capture_batch_id": ctx.capture_batch_id, "business_id": b,
                                          "country": ctx.country, "profile": ctx.profile, "run_id": ctx.run_id}
                                         for b in sorted(views)])
@@ -357,7 +359,8 @@ def batch_row(ctx: RunContext, cfg, views: dict, area_ids: list[str]) -> None:
         "leads_to_enrich": len(left),
         "estimated_cost_usd": round(sum(e["estimated_cost_usd"] for e in est), 2) if known else None,
         "estimated_seconds": sum(int(e["estimated_seconds"]) for e in est) if known else None,
-        "enrich": "No" if left else "Enriched" if ok else "Nothing to enrich", "requested_by": ctx.requested_by}])
+        "enrich": "No" if left else "Enriched" if ok else "Nothing to enrich", "requested_by": ctx.requested_by,
+        "launched_from": ctx.launched_from}])
 
 
 def mark_rows(ctx: RunContext, business_ids: list[int]) -> None:

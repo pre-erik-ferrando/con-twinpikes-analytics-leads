@@ -22,7 +22,7 @@ from ..matching import MatchConfig, apply_verdicts, match
 from ..normalize import registrable_domain
 from ..response import SchemaError, check_answer, check_schema, technical_review
 from ..state import RunContext, business_views, customer_index, latest, resume_context, sync_human_decisions, \
-    current_validations
+    current_validations, launch_source
 from ..store import ENGINE_VIEWS
 from .capture import RunFailed
 from .common import (batch_leads, capture_batch_leads, current_web, deciding_matches, enrichable, facts_from_google, mark_auto_excluded,
@@ -151,7 +151,8 @@ def run_enrich(store, provider: llm.Provider, crawler: Crawler | None, req: Enri
         raise ValueError("an enrichment needs its capture batch, or country and profile with only the marked batches")
     ctx = RunContext(store, runs.new_id("run"), "ENRICH", country, profile, req.requested_by,
                      capture_batch_id=req.capture_batch_id, vat_checker=vat_checker,
-                     check_provider=check_provider)
+                     check_provider=check_provider,
+                     launched_from=launch_source(store, req.request_id, req.parent_run_id))
     ctx.set_state("REQUESTED", request=req.__dict__)
     # a second run on the same leads would pay for them again: one at a time per batch, and a run without a batch
     # (any batch of its country and profile) excludes every other of that country and profile

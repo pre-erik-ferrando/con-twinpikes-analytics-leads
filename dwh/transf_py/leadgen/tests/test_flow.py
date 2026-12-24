@@ -1125,9 +1125,11 @@ def test_a_score_only_request_closes_through_the_states_of_dt_9_2(store):
     store.insert("biz_run_request", [{"run_type": "SCORE_ONLY", "request_id": "00000000-0000-0000-0000-000000000002",
                                       "country": "AT", "profile": "POOL_SPECIALIST", "llm_mode": "AUTO",
                                       "requested_by": "ops"}])
-    out = cli._launch(store, new_requests(store)[0])
+    with cli.runs.launched_from("CLI", force=True):                  # a poll on a laptop: the request is Intelek's
+        out = cli._launch(store, new_requests(store)[0])
     states = [r["state"] for r in store.select("pipeline_run", {"run_id": out["run_id"]})]
     assert states == ["REQUESTED", "SNAPSHOT_FROZEN", "RUNNING", "CLOSED"] and new_requests(store) == []
+    assert {r["launched_from"] for r in store.select("pipeline_run", {"run_id": out["run_id"]})} == {"INTELEK"}
 
 
 def test_an_enrich_request_enriches_the_marked_batches_without_the_excluded_leads(store):
@@ -1346,6 +1348,9 @@ def test_the_capture_task_of_intelek_takes_only_country_region_and_subregion(sto
     cli._resume(store, latest(store.select("pipeline_run"), ("run_id",))[(out["run_id"],)])
     run = latest(store.select("pipeline_run"), ("run_id",))
     assert [(r["run_type"], r["state"]) for r in run.values()] == [("CAPTURE", "CLOSED")]   # and no enrichment
+    # launched from Intelek, resumed from anywhere: every row of the run, its batch and the batch's row say INTELEK
+    assert {r["launched_from"] for r in store.select("pipeline_run", {"run_id": out["run_id"]})} == {"INTELEK"}
+    assert [b["launched_from"] for t in ("capture_batch", "biz_capture_batch") for b in store.select(t)] == ["INTELEK"] * 2
     marks = store.select("biz_lead_validation")
     assert marks and {m["enrich"] for m in marks} == {"No"} and not store.select("web_validation_out")
     with pytest.raises(ValueError, match="not an active subregion"):
@@ -1367,6 +1372,7 @@ def test_save_validation_approves_the_pending_leads_of_every_batch(store, monkey
     assert cli.save_validation(by="ops") == {"approved": 2, "by_batch": {"cb_1": 2}} and seen == ["cb_1", "cb_2"]
     run = latest(store.select("pipeline_run", {"run_type": "VALIDATION"}), ("run_id",))        # its trace
     assert [(r["state"], r["message"]) for r in run.values()] == [("CLOSED", 'approved 2 leads: {"cb_1": 2}')]
+    assert {r["launched_from"] for r in run.values()} == {"INTELEK"}
 
 
 def test_approve_rest_from_the_command_line_saves_one_batch(store, monkeypatch, capsys):
@@ -1386,6 +1392,8 @@ def test_approve_rest_from_the_command_line_saves_one_batch(store, monkeypatch, 
     assert cli.cmd(ns(False)) == 0 and "1 leads approved" in capsys.readouterr().out
     assert decided()[first.capture_batch_id][0] == "Pending" and decided()[second.capture_batch_id] == ("Approved", "ops")
     assert [r["decision"] for r in store.select("lead_validated_out")] == ["Approved"]          # with its date
+    assert {r["launched_from"] for r in store.select("pipeline_run", {"run_type": "VALIDATION"})} == {"CLI"}
+    assert {r["launched_from"] for r in store.select("pipeline_run", {"run_type": "CAPTURE"})} == {None}  # not an entry point
 
 
 def test_each_decision_gets_the_date_of_the_save_that_saw_it(store):

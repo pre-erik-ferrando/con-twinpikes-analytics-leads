@@ -104,7 +104,7 @@ enriquecidos: hace falta `enrich --capture-batch cb_… --reread`.
 
 ## Seguimiento
 
-`status [RUN]` en la terminal, o `lgn_v_run_summary` (estado, mensaje, coste estimado y real).
+`status [RUN]` en la terminal, o `lgn_v_run_summary` (estado, mensaje, coste estimado y real, y desde dónde se lanzó: `des_launched_from` INTELEK o CLI).
 
 Para ver por qué cada empresa acabó como acabó: `python exploration/run_trace.py cb_…` (solo lee la base de datos). Deja
 en `traces/<cb>/` las filas de cada paso y un `trace.md` (y su copia en español, `trace_es.md`, para los representantes de TWP, con los textos del modelo traducidos por el modelo de la segunda comprobación:

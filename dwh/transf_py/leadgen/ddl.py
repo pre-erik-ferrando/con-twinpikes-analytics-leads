@@ -245,7 +245,8 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         # the most it can be, because the leads Sales Ops excludes afterwards are not enriched
         C("leads_to_enrich", "UInt32", default="0"), C("estimated_cost_usd", "Nullable(Float64)", money=True),
         C("estimated_seconds", "Nullable(UInt32)"),
-        E("enrich", D.BATCH_ENRICH_MARKS, default="'No'", physical_name="val_enrich"), C("requested_by", "String")],
+        E("enrich", D.BATCH_ENRICH_MARKS, default="'No'", physical_name="val_enrich"), C("requested_by", "String"),
+        C("launched_from", NLC, D.LAUNCH_SOURCES)],            # INTELEK or CLI: its capture run's (read-only)
         key=("capture_batch_id",), order_by=("row",), style_a=True,
         comment="One row per capture batch: Sales Ops marks val_enrich = Yes and Enrich analyses its leads not excluded"),
     Table(DB["biz"], "biz_run_approval", [
@@ -314,7 +315,8 @@ OPS_TABLES: dict[str, Table] = {t.name: t for t in [
     Table(DB["ops"], "pipeline_run", [C("run_id", "String"), C("run_type", LC, D.RUN_TYPES),
                                       C("state", LC, D.RUN_STATES), C("country", LC), PROFILE, C("capture_batch_id"),
                                       C("snapshot_id"), C("request_json", "String", default="''"), C("message"),
-                                      C("requested_by", "String"), C("inserted_at", TS, default="now64(3)")],
+                                      C("requested_by", "String"), C("launched_from", NLC, D.LAUNCH_SOURCES),
+                                      C("inserted_at", TS, default="now64(3)")],
           order_by=("run_id", "inserted_at"), comment="One row per state change of every run"),
     Table(DB["ops"], "config_snapshot", [C("snapshot_id", "String"), C("run_id", "String"), C("snapshot_at", TS),
                                          C("table_name", "String"), C("max_inserted_at", f"Nullable({TS})"),
@@ -356,6 +358,7 @@ OPS_TABLES: dict[str, Table] = {t.name: t for t in [
                                        C("area_ids", "Array(String)", default="[]"),
                                        C("terms", "Array(String)", default="[]"), C("import_file_id"),
                                        C("snapshot_id", "String"), C("requested_by", "String"),
+                                       C("launched_from", NLC, D.LAUNCH_SOURCES),
                                        C("captured_at", TS, default="now64(3)")],
           order_by=("capture_batch_id",), comment="One capture batch (review: 'lote de captación')"),
     Table(DB["ops"], "capture_batch_lead", [C("capture_batch_id", "String"), C("business_id", "UInt64"),

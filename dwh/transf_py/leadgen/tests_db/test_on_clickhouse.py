@@ -654,7 +654,8 @@ def test_run_lead_has_each_lead_once_under_the_run_that_owns_its_batch(ch):
                             "AND table = 'lgn_v_lead' ORDER BY position").result_rows]
     run = ["des_row_type", "pk_area_id", "pk_run_id", "des_run_type", "des_state", "des_country",
            "des_country_region_subregion", "des_profile", "des_capture_batch_id",
-           "dt_last_captured_at", "des_requested_by", "dt_requested_at", "dt_last_change", "des_message", "imp_estimated_usd",
+           "dt_last_captured_at", "des_requested_by", "des_launched_from", "dt_requested_at", "dt_last_change", "des_message",
+           "imp_estimated_usd",
            "imp_actual_usd"]
     assert cols == run + [c for c in lead if c not in ("des_country", "des_capture_batch_id")]   # plain names
     kinds = dict(q("SELECT des_row_type, count() FROM fld_bizlgn.lgn_v_run_lead GROUP BY 1").result_rows)
@@ -817,6 +818,29 @@ def test_dates_written_do_not_depend_on_the_machine_time_zone(ch, monkeypatch):
         time.tzset()
         ch.client.command("DELETE FROM fld_bizlgn.lead_validated_out WHERE run_id = 'tz'")
     assert off < 60
+
+
+def test_zz_migration_of_launched_from(ch):
+    """2026-12-24_launched_from.sql on tables without the column: root's rows are Intelek's, the rest ours."""
+    import re
+    tables = {"fld_opslgn.pipeline_run": ("launched_from", "requested_by"),
+              "fld_opslgn.capture_batch": ("launched_from", "requested_by"),
+              "fld_bizlgn.biz_capture_batch": ("des_launched_from", "des_requested_by")}
+    ch.command("DROP VIEW IF EXISTS fld_bizlgn.biz_capture_batch_current")      # it reads the column; init makes it again
+    for t, (col, by) in tables.items():
+        [(user,)] = ch.client.query(f"SELECT min({by}) FROM {t}").result_rows        # one user becomes Intelek's
+        ch.client.command(f"ALTER TABLE {t} UPDATE {by} = 'root' WHERE {by} = %(u)s SETTINGS mutations_sync = 2",
+                   parameters={"u": user})
+        ch.command(f"ALTER TABLE {t} DROP COLUMN {col} SETTINGS mutations_sync = 2")
+    sql = (Path(__file__).resolve().parents[3] / "governance/migrations/2026-12-24_launched_from.sql").read_text()
+    for stmt in re.sub(r"(?m)^--.*$", "", sql).split(";"):
+        if stmt.strip():
+            ch.command(stmt)
+    for t, (col, by) in tables.items():
+        got = set(ch.client.query(f"SELECT {by} = 'root', {col} FROM {t} GROUP BY 1, 2").result_rows)
+        assert got and got <= {(1, "INTELEK"), (0, "CLI")}, (t, got)
+    for stmt in ddl.all_ddl():                                               # step 4: init
+        ch.command(stmt)
 
 
 def test_zz_migration_of_the_excluded_statuses(ch):

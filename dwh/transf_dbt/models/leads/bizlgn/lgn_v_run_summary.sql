@@ -1,5 +1,5 @@
 {{ config(materialized='view') }}
--- One row per run: type, current state, who and when, its message and cost (DT.9). A COMPLETE run spends
+-- One row per run: type, current state, who, from where (INTELEK or CLI: leadgen.py) and when, its message and cost (DT.9). A COMPLETE run spends
 -- through its capture and enrichment (runs whose request names it as parent_run_id): its actual cost is theirs.
 WITH parents AS (
     SELECT p.run_id AS run_id, JSONExtractString(p.request_json, 'parent_run_id') AS parent_run_id
@@ -31,6 +31,7 @@ SELECT
     any(r.profile)                                      AS des_profile,
     argMax(r.capture_batch_id, r.inserted_at)           AS des_capture_batch_id,
     argMin(r.requested_by, r.inserted_at)               AS des_requested_by,
+    argMin(r.launched_from, r.inserted_at)              AS des_launched_from,
     {{ lgn_local('min(r.inserted_at)') }}               AS dt_requested_at,
     {{ lgn_local('max(r.inserted_at)') }}               AS dt_last_change,
     argMax(r.message, r.inserted_at)                    AS des_message,

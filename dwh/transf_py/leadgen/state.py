@@ -42,6 +42,11 @@ class RunContext:
     log: list[str] = field(default_factory=list)
     vat_checker: object | None = None        # enrich: vat.VatChecker; None leaves NOT_CHECKED
     check_provider: object | None = None     # enrich: the second check's llm.Provider; None skips it
+    launched_from: str | None = None         # INTELEK or CLI (domain.LAUNCH_SOURCES); None: the entry point's
+
+    def __post_init__(self) -> None:
+        if self.launched_from is None:
+            self.launched_from = runs.LAUNCHED_FROM.get()
 
     def set_state(self, state: str, message: str | None = None, request: dict | None = None) -> None:
         runs.check_transition(self.state, state)
@@ -50,7 +55,7 @@ class RunContext:
             "run_id": self.run_id, "run_type": self.run_type, "state": state, "country": self.country,
             "profile": self.profile, "capture_batch_id": self.capture_batch_id, "snapshot_id": self.snapshot_id,
             "request_json": json.dumps(request, default=str) if request is not None else "",
-            "message": message, "requested_by": self.requested_by}])
+            "message": message, "requested_by": self.requested_by, "launched_from": self.launched_from}])
         self.state = state
         if message:
             self.log.append(f"{state}: {message}")
@@ -100,6 +105,18 @@ def _json_value(v):
     return str(v)
 
 
+def launch_source(store, request_id: str | None, parent_run_id: str | None = None) -> str | None:
+    """Where a new run is launched (domain.LAUNCH_SOURCES): INTELEK if it comes from a biz_run_request row (only
+    Intelek writes them), its COMPLETE run's if it is a phase of one (a later poll pass starts it), else None: the
+    entry point's (runs.launched_from)."""
+    if request_id:
+        return "INTELEK"
+    if parent_run_id:
+        rows = store.select("pipeline_run", {"run_id": parent_run_id})
+        return min(rows, key=lambda r: r["inserted_at"]).get("launched_from") if rows else None
+    return None
+
+
 def resume_context(store, run_id: str) -> RunContext:
     rows = store.select("pipeline_run", {"run_id": run_id})
     if not rows:
@@ -108,6 +125,7 @@ def resume_context(store, run_id: str) -> RunContext:
     first = min(rows, key=lambda r: r["inserted_at"])
     ctx = RunContext(store, run_id, cur["run_type"], cur["country"], cur["profile"], first["requested_by"],
                      cur.get("capture_batch_id"), state=cur["state"])
+    ctx.launched_from = first.get("launched_from")        # resumed: where it was launched, not where it goes on
     if cur.get("snapshot_id"):
         ctx.adopt_snapshot(cur["snapshot_id"])
     ctx.request = json.loads(first.get("request_json") or "{}")   # type: ignore[attr-defined]

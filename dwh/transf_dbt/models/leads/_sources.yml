@@ -132,6 +132,7 @@ sources:
           - name: request_json
           - name: message
           - name: requested_by
+          - name: launched_from
           - name: inserted_at
       - name: config_snapshot
         description: "Per run and config table, max(inserted_at) at start"
@@ -232,6 +233,7 @@ sources:
           - name: import_file_id
           - name: snapshot_id
           - name: requested_by
+          - name: launched_from
           - name: captured_at
       - name: capture_batch_lead
         description: "A business belongs to one or more batches"
@@ -753,6 +755,7 @@ sources:
           - name: val_estimated_seconds
           - name: val_enrich
           - name: des_requested_by
+          - name: des_launched_from
       - name: biz_run_approval
         description: "Cost approval or stale customer extract approval"
         columns:
