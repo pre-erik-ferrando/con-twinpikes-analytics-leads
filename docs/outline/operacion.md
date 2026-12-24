@@ -53,9 +53,11 @@ lista). Necesita la VPN y el `.env`.
      misma tanda (pagaría dos veces los mismos leads): `resume` o `cancel`.
    - Una ejecución que se quedó a medias y no se va a retomar: `cancel RUN` (libera sus zonas y su
      tanda; avisa de los lotes que sigan en el proveedor, que se cancelan allí).
-4. **Validación**. `des_decision` en `biz_lead_validation`: `Pending` (valor inicial), `Auto-Excluded` (lo pone el motor si excluye el
-   lead después de captarlo: web no válida, cliente, filtro), `Approved` y `Rejected` (Sales Ops; Save Validation aprueba los
-   `Pending` que quedan). Un `Auto-Excluded` que se apruebe por error no se exporta. En Intelek (`lgn_v_validation_queue`) o por línea de comandos: `review`, `reject
+4. **Validación**. `des_decision` en `biz_lead_validation`: `Pending` (valor inicial); `Excluded in capture`, `Excluded in enrichment`
+   y `Excluded in validation` (los pone el motor si excluye el lead, según la fase de la primera puerta que lo aparta: el filtro o
+   un cliente encontrado al captar; un cliente encontrado al enriquecer o la web no válida; un cliente del cruce mensual o
+   marcado a mano, un descarte de Salesforce o un rechazo anterior); `Approved` y `Rejected` (Sales Ops; Save Validation aprueba
+   los `Pending` que quedan). Un lead excluido por el motor que se apruebe por error no se exporta. En Intelek (`lgn_v_validation_queue`) o por línea de comandos: `review`, `reject
    --business-id N --reason KA_CHAIN`, y `approve-rest --capture-batch cb_…` para aprobar el resto (con `--no` solo cuenta los que aprobaría). En Intelek, la tarea Save Validation (`leadgen.save_validation`, solo `Credentials DWH`) aprueba el resto de todas las tandas a la vez: no pide tanda. Deja una ejecución VALIDATION por país (CLOSED, «approved N leads: …») en `lgn_v_run_summary`, aunque no apruebe nada. También pone fecha a cada decisión nueva, rechazos incluidos, y la última de cada tanda sale en todos sus leads (`lgn_v_lead.dt_last_validated_at`): hasta que no se lanza, la fecha está vacía.
 5. **Exportación**: `export --capture-batch cb_… --out exports/` genera
    `<país>_salesforce_upload_<fecha>.xlsx` y sus leads pasan a Published. Se carga en el cockpit (o en
@@ -78,7 +80,7 @@ coinciden con la del lead.
 
 `load-customers EXTRACTO --country AT --source-system TWP_SHEET_AT --extract-date AAAA-MM-DD` (otro formato se
 rechaza: la captación calcula con ella la antigüedad del listado) y después
-`rematch --country AT`: los leads que ya son clientes pasan a Auto-Excluded y no se vuelven a exportar; también los publicados, que dejan de estar Published. Un «ya cliente» que llega en el fichero de
+`rematch --country AT`: los leads que ya son clientes pasan a Excluded in validation y no se vuelven a exportar; también los publicados, que dejan de estar Published. Un «ya cliente» que llega en el fichero de
 estados de Salesforce no los saca de Published. Revisa los leads de
 todos los perfiles a la vez, porque el cruce con clientes es por empresa, no por perfil.
 

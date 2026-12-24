@@ -229,7 +229,7 @@ WRITEBACK_TABLES: dict[str, Table] = {t.name: t for t in [
         # what enriching the lead costs and takes, for Sales Ops to add up before launching (common.enrich_estimates)
         C("estimated_cost_usd", "Nullable(Float64)", money=True), C("estimated_seconds", "Nullable(UInt32)"),
         E("decision", D.VALIDATION_DECISIONS),
-        # Sales Ops' reason (D.VALIDATION_REASONS), or the engine's in a few words on an Auto-Excluded lead (the client's,
+        # Sales Ops' reason (D.VALIDATION_REASONS), or the engine's in a few words on an Excluded in … lead (the client's,
         # 18-12-2026; common.mark_auto_excluded): no closed domain until the options are decided
         C("exclusion_reason", NS), C("subsidiary_code"), C("customer_code"),
         Col("duplicate_of", NS, big_id=True, physical_name="val_duplicate_of"), C("comment"), C("approval_scope", NLC, D.APPROVAL_SCOPES),

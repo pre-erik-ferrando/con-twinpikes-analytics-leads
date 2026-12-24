@@ -37,7 +37,7 @@ def approved_leads(store, country: str, profile: str, business_ids: set[int] | N
     exp = exported(store, country)
     excl = permanent_exclusions(store, country, profile)
     ids = [b for b, v in vals.items() if v["decision"] == "Approved" and (business_ids is None or b in business_ids)]
-    auto = engine_excluded(store, country, profile, set(ids))      # an Auto-Excluded lead approved by mistake
+    auto = engine_excluded(store, country, profile, set(ids))      # a lead the engine excluded, approved by mistake
     sup = suppressed(store)
     views = business_views(store, country, set(ids)) if any(sup.values()) else {}
     statuses: dict[int, set[str]] = {}

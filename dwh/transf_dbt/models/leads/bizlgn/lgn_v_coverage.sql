@@ -19,9 +19,9 @@ SELECT
     any(l.des_customer_match)                                AS des_customer_match,
     toUInt8(isNotNull(any(f.business_id)))                   AS val_is_found,
     multiIf(isNull(any(f.business_id)), NULL,
-            c.expected = 'MUST_INCLUDE', toUInt8(any(l.des_status != 'Auto-Excluded' AND NOT (l.des_status = 'Pending' AND isNull(l.val_score)))
+            c.expected = 'MUST_INCLUDE', toUInt8(any(l.des_status NOT IN {{ lgn_engine_excluded() }} AND NOT (l.des_status = 'Pending' AND isNull(l.val_score)))
                                                  OR any(l.des_customer_match) = 'CUSTOMER'),
-            toUInt8(any(l.des_status) = 'Auto-Excluded'))                        AS val_is_ok
+            toUInt8(any(l.des_status) IN {{ lgn_engine_excluded() }}))                        AS val_is_ok
 FROM {{ ref('lgn_a_control_set') }} AS c
 LEFT JOIN found AS f
        ON f.country = c.country AND ((isNotNull(c.domain) AND f.domain = c.domain)

@@ -28,6 +28,7 @@ Ajustes del filtro enviados el 24-11:
 
 ## Por enviar
 
+- **Estado del lead excluido por el motor (24-12).** Hemos cambiado `Auto-Excluded` por tres estados según cuándo se apartó: Excluded in capture (filtro o cliente al captar), Excluded in enrichment (cliente al enriquecer o web no válida) y Excluded in validation (cliente del cruce mensual o marcado a mano, descarte de Salesforce, rechazo anterior). ¿Les valen los nombres y el reparto?
 - **Segmento de industria (22-12).** Lo sacamos de la categoría principal de la ficha de Google (la primera). ¿O de cualquiera de sus categorías? En ese caso, si un negocio tiene varias, ¿qué segmento gana?
 - **Criterio de foco del perfil ideal (01-12).** La facturación (≥30–50 %) no se ve en la web: usamos «la piscina
   es claramente una de sus actividades principales, no algo puntual». ¿Les vale?

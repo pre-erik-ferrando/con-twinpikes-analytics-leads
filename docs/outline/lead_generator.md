@@ -28,8 +28,8 @@ lectura de las webs.
 | Estado en Salesforce (mensual) | `leadgen.py load-sf-status` | Los descartados no vuelven a salir |
 | Actualización mensual | `load-customers` + `rematch` | Los leads que ya son clientes se descualifican |
 
-Estados del lead, calculados en `lgn_v_lead.des_status`: Pending, Auto-Excluded (lo excluye el motor), Approved, Rejected y
-Published (exportado). Sales Ops edita los mismos, salvo Published, en `biz_lead_validation.des_decision`. En DF.4, Pending es
+Estados del lead, calculados en `lgn_v_lead.des_status`: Pending, Excluded in capture, Excluded in enrichment y Excluded in
+validation (lo excluye el motor, según la fase de la puerta que lo aparta), Approved, Rejected y Published (exportado). Sales Ops edita los mismos, salvo Published, en `biz_lead_validation.des_decision`. En DF.4, Pending es
 Found o To review.
 
 ## Doc. Técnica

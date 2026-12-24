@@ -20,5 +20,5 @@ SELECT
     l.dt_first_captured_at
 FROM {{ ref('lgn_v_lead') }} AS l
 LEFT JOIN {{ ref('lgn_f_validation') }} AS v ON v.business_id = l.pk_business_id AND v.profile = l.pk_profile
-WHERE l.des_status IN ('Auto-Excluded', 'Rejected')
+WHERE l.des_status = 'Rejected' OR l.des_status IN {{ lgn_engine_excluded() }}
 SETTINGS join_use_nulls = 1, join_algorithm = 'hash'

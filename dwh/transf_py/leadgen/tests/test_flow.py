@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from leadgen import ddl, prompt, seed_loader
+from leadgen.domain import ENGINE_EXCLUDED, MATCH_PASSES
 from leadgen.loaders import load_customers
 from leadgen.llm import LLMResult
 from leadgen.state import RunContext, current_validations, customer_index, latest, published_ids
@@ -1236,7 +1237,8 @@ def test_approving_rejecting_and_reopening_change_the_row_of_the_lead(store):
 
 
 def test_the_engine_marks_auto_excluded_and_it_is_never_exported(store, tmp_path):
-    """Auto-Excluded (the client's, 17-12-2026) only over Pending; a lead approved by mistake after it is not exported."""
+    """Excluded in … (the client's, 17-12-2026; by phase, ours, 24-12-2026) only over Pending; a lead approved by mistake
+    after it is not exported."""
     from leadgen.steps.common import mark_auto_excluded
     ctx, _ = _capture(store, ITEMS)
     run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops"))
@@ -1248,12 +1250,12 @@ def test_the_engine_marks_auto_excluded_and_it_is_never_exported(store, tmp_path
     was = web[a]["validation"]
     web[a]["validation"] = "NOT_VALID"
     sync()
-    assert (row(a)["decision"], row(b)["decision"]) == ("Auto-Excluded", "Pending")
+    assert (row(a)["decision"], row(b)["decision"]) == ("Excluded in enrichment", "Pending")
     assert row(a)["exclusion_reason"] == "Website check: not valid"                                 # why, in words
     assert all(v.get("exclusion_reason") for v in current_validations(store, "AT", "POOL_SPECIALIST").values()
-               if v["decision"] == "Auto-Excluded")
+               if v["decision"] in ENGINE_EXCLUDED)
     assert maintenance.record_validated(store, "AT", "POOL_SPECIALIST", "r") == 0                    # not a decision
-    assert approve_rest(store, ctx.capture_batch_id, "ops") == 2 and row(a)["decision"] == "Auto-Excluded"
+    assert approve_rest(store, ctx.capture_batch_id, "ops") == 2 and row(a)["decision"] == "Excluded in enrichment"
     web[a]["validation"] = was                                                                       # valid after all
     sync()
     assert row(a)["decision"] == "Pending" and row(a)["exclusion_reason"] is None
@@ -1263,6 +1265,30 @@ def test_the_engine_marks_auto_excluded_and_it_is_never_exported(store, tmp_path
     sync()
     assert row(a)["decision"] == row(b)["decision"] == "Approved"                                    # theirs: not touched
     assert run_export(store, ctx.capture_batch_id, "ops", tmp_path)[1]["exported"] == 0
+
+
+def test_the_phase_of_an_exclusion_is_the_gate_s(store):
+    """Excluded in capture / enrichment / validation by the first gate (ours, 24-12-2026): a customer match by the pass
+    that found it; the first gate decides, also when a later one excludes the lead too."""
+    from leadgen.steps.common import exclusion_phase, mark_auto_excluded
+    assert [exclusion_phase(g, None) for g in ("TITLE_RULE", "CLOSED", "PREVIOUSLY_EXCLUDED", "NOT_VALID",
+                                               "SALESFORCE_EXCLUSION")] == ["CAPTURE", "CAPTURE", "VALIDATION", "ENRICH",
+                                                                            "VALIDATION"]
+    assert [exclusion_phase("CUSTOMER_MATCH", {"match_pass": p}) for p in MATCH_PASSES] == \
+        ["CAPTURE", "ENRICH", "VALIDATION", "VALIDATION"]
+    ctx, _ = _capture(store, ITEMS)
+    run_enrich(store, FakeProvider(), crawler(), EnrichRequest(ctx.capture_batch_id, "ops"))
+    a, b = sorted(current_validations(store, "AT", "POOL_SPECIALIST"))[:2]
+    row = lambda x: current_validations(store, "AT", "POOL_SPECIALIST")[x]                           # noqa: E731
+    customer = lambda x, p: {"run_id": "t", "business_id": x, "country": "AT", "match_pass": p,     # noqa: E731
+                             "origin": "AUTO", "outcome": "CUSTOMER", "signal": "VAT"}
+    next(r for r in store.tables["web_validation_out"] if r["business_id"] == a)["validation"] = "NOT_VALID"
+    store.insert("customer_match_out", [customer(b, "CAPTURE")])
+    mark_auto_excluded(store, "AT", "POOL_SPECIALIST")
+    assert (row(a)["decision"], row(b)["decision"]) == ("Excluded in enrichment", "Excluded in capture")
+    store.insert("customer_match_out", [customer(a, "REMATCH")])       # the customer match comes before the website
+    mark_auto_excluded(store, "AT", "POOL_SPECIALIST")
+    assert row(a)["decision"] == "Excluded in validation" and row(a)["exclusion_reason"] == "Already a customer"
 
 
 def test_a_marked_batch_with_a_lead_left_keeps_its_mark(store):
@@ -1512,7 +1538,7 @@ def test_a_lead_in_two_batches_is_paid_for_once(store, two_sites):
     assert huber not in sent_b and sent_b                     # Zwei only
 
 
-def test_a_salesforce_discard_is_auto_excluded_at_once(store, tmp_path):
+def test_a_salesforce_discard_is_excluded_in_validation_at_once(store, tmp_path):
     """A Pending lead discarded in Salesforce (exported, then reopened in Intelek) says so as soon as the status file
     is applied, and Save Validation does not approve it again."""
     from leadgen.loaders import load_sf_status
@@ -1530,5 +1556,5 @@ def test_a_salesforce_discard_is_auto_excluded_at_once(store, tmp_path):
     cfg = RunContext(store, "t", "LOAD", "AT", "POOL_SPECIALIST", "t").config()
     load_sf_status(store, cfg, sf, "sales.ops")
     apply_sf_status(store, "AT")
-    assert store.select("biz_lead_validation")[0]["decision"] == "Auto-Excluded"
+    assert store.select("biz_lead_validation")[0]["decision"] == "Excluded in validation"
     assert approve_rest(store, ctx.capture_batch_id, "ops") == 0

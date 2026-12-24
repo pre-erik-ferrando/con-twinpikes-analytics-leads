@@ -3,18 +3,25 @@
 -- state and every filter as a literal column, because Intelek does not do joins. Style A names.
 --
 -- des_status, computed (never stored: insert-only model), review "Estado del lead". The names are the client's
--- (17-12-2026), the same as biz_lead_validation's plus Published; DF.4's Found and To review are both Pending:
+-- (17-12-2026; the three Excluded in … are ours, 24-12-2026), the same as biz_lead_validation's plus Published; DF.4's
+-- Found and To review are both Pending:
 --   Published           exported (export not FAILED, DF.4, DT.8.5), and no later customer match (DF.6: the monthly
 --                       update disqualifies an approved or published lead that turns out to be a customer)
 --   Rejected            Sales Ops' current decision is Rejected
---   Auto-Excluded       filter EXCLUDE, customer match, NOT_VALID website, or a Salesforce/engine exclusion
+--   Excluded in …       the engine excludes it; the first gate in lgn_v_lead_discarded's order says the phase, by the
+--                       gate, not by a date (common.exclusion_phase):
+--     capture           filter EXCLUDE (live: also after a rule changes) but PREVIOUSLY_EXCLUDED, or a customer match
+--                       of pass CAPTURE
+--     enrichment        a customer match of pass ENRICH, or a NOT_VALID website
+--     validation        filter PREVIOUSLY_EXCLUDED (Sales Ops' Rejected in another profile, a Salesforce discard), a
+--                       customer match of pass REMATCH or MANUAL (Sales Ops, Salesforce), or a Salesforce exclusion
 -- A published lead stays Published whatever its state in Salesforce (des_sf_status, DT.8.4), also when
 -- the file says it is already a customer: only the rematch against the extract (origin AUTO) disqualifies.
 --   Approved            current decision Approved, not published
 --   Pending             everything else: not enriched yet (val_score empty, DF.4's Found) or to review (scored)
 -- Aliases are resolved in `leads` (like lgn_d_business, lgn_f_validation and lgn_f_exclusion): a merged
 -- business is one row under its surviving id, with the captures of the businesses it absorbed.
--- des_exclusion_reason (the client's, 18-12-2026): Rejected, Sales Ops' reason; Auto-Excluded, why the engine excluded
+-- des_exclusion_reason (the client's, 18-12-2026): Rejected, Sales Ops' reason; Excluded in …, why the engine excluded
 -- it in a few words, as common.mark_auto_excluded writes it in biz_lead_validation (also for the leads without a row
 -- there): the first gate in lgn_v_lead_discarded's order, in the words of biz_cfg_value_map AUTO_EXCLUSION_REASON by
 -- "stage.rule" (TITLE_RULE.KA_CHAIN), else by stage, else "stage.rule" itself (common.auto_exclusion_reason); the
@@ -87,8 +94,11 @@ SELECT
     multiIf(isNotNull(pub.business_id)
                 AND NOT (coalesce(m.outcome, '') = 'CUSTOMER' AND coalesce(m.origin, '') = 'AUTO'), 'Published',
             v.decision = 'Rejected', 'Rejected',
-            r.decision = 'EXCLUDE' OR m.outcome = 'CUSTOMER' OR e.validation = 'NOT_VALID'
-                OR isNotNull(xe.business_id), 'Auto-Excluded',
+            r.decision = 'EXCLUDE', if(r.stage = 'PREVIOUSLY_EXCLUDED', 'Excluded in validation', 'Excluded in capture'),
+            m.outcome = 'CUSTOMER', multiIf(m.match_pass = 'CAPTURE', 'Excluded in capture',
+                                            m.match_pass = 'ENRICH', 'Excluded in enrichment', 'Excluded in validation'),
+            e.validation = 'NOT_VALID', 'Excluded in enrichment',
+            isNotNull(xe.business_id), 'Excluded in validation',
             v.decision = 'Approved', 'Approved',
             'Pending')                                                AS des_status,
     -- identification and address
@@ -158,7 +168,7 @@ SELECT
     m.reason_text                                                     AS des_customer_match_reason,
     xe.origin                                                         AS des_exclusion_origin,
     multiIf(des_status = 'Rejected', v.exclusion_reason,
-            des_status != 'Auto-Excluded', NULL,
+            des_status NOT IN {{ lgn_engine_excluded() }}, NULL,
             r.decision = 'EXCLUDE',
                 coalesce({{ lgn_exclusion_words("concat(toString(r.stage), '.', ifNull(toString(r.rule), ''))") }},
                          {{ lgn_exclusion_words("toString(r.stage)") }},

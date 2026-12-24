@@ -7,7 +7,7 @@
   live in SQL (dbt view lgn_f2_score) with the current configuration, so a change of points or bands shows
   at once; an exported lead keeps the score frozen at its export (export_lead_out).
 - CUSTOMER_REMATCH (DF.6, DT.5): after loading a new extract, re-matches every lead not excluded, published
-  ones included. Matching ones become Auto-Excluded (customer) and are not exported again; a published
+  ones included. Matching ones become Excluded in validation (customer) and are not exported again; a published
   one leaves Published (lgn_v_lead.des_status). A Salesforce "already customer" keeps it Published (DT.8.4).
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ import json
 
 from .. import runs
 from ..config import precheck
-from ..domain import TERMINAL_RUN_STATES
+from ..domain import ENGINE_EXCLUDED, TERMINAL_RUN_STATES
 from ..matching import MatchConfig, apply_verdicts, match
 from ..state import (RunContext, aliases, business_views, current_validations, customer_index, latest, published_ids,
                      resume_context, sync_human_decisions)
@@ -196,8 +196,8 @@ def record_validated(store, country: str, profile: str, run_id: str) -> int:
     log = sorted(store.select("lead_validated_out"), key=lambda r: r["save_no"])
     seen = {(r["validation_row"], r["business_id"]): r["decision"] for r in log}
     save_no, now = (log[-1]["save_no"] if log else 0) + 1, store.now()
-    # Auto-Excluded is the engine's, not a decision of Sales Ops: no date, like Pending
-    current = [{**v, "decision": "Pending" if v["decision"] == "Auto-Excluded" else v["decision"]}
+    # Excluded in … is the engine's, not a decision of Sales Ops: no date, like Pending
+    current = [{**v, "decision": "Pending" if v["decision"] in ENGINE_EXCLUDED else v["decision"]}
                for v in current_validations(store, country, profile).values()]
     rows = [{"save_no": save_no, "validation_row": v["row"], "business_id": v["business_id"], "country": country, "profile": profile,
              "decision": v["decision"], "validated_at": None if v["decision"] == "Pending" else now, "run_id": run_id}

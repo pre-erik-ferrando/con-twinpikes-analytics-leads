@@ -19,6 +19,7 @@ pytestmark = pytest.mark.skipif(
     reason="needs the throwaway ClickHouse of run_db_tests.sh or of CI (it drops the fld_*lgn databases)")
 
 from leadgen import ddl, seed_loader  # noqa: E402
+from leadgen.domain import ENGINE_EXCLUDED  # noqa: E402
 from leadgen.steps.capture import CaptureRequest, run_capture  # noqa: E402
 from leadgen.steps.enrich import EnrichRequest, run_enrich  # noqa: E402
 from leadgen.steps.export import confirm, run_export  # noqa: E402
@@ -27,6 +28,8 @@ from leadgen.store import ClickHouseStore  # noqa: E402
 
 from ..tests.conftest import SQUARE, FakeCapturer, FakeProvider, _cfg_rows, crawler, item, load_test_config  # noqa: E402
 from ..tests.test_flow import ITEMS  # noqa: E402
+
+EXCLUDED_SQL = "(" + ", ".join(f"'{s}'" for s in ENGINE_EXCLUDED) + ")"   # the engine's statuses, as a SQL tuple
 
 DBT_DIR = Path(__file__).resolve().parents[3] / "transf_dbt"
 
@@ -91,14 +94,15 @@ def test_full_flow_then_every_dbt_model_and_test(ch, tmp_path):
 
     status = dict(ch.client.query("SELECT des_status, count() FROM fld_bizlgn.lgn_v_lead GROUP BY 1").result_rows)
     assert status.get("Published", 0) == xs["exported"]
-    # an Auto-Excluded lead's reason: the view says what the engine wrote in biz_lead_validation (a few words)
+    # an excluded lead's status and reason: the view says what the engine wrote in biz_lead_validation (a few words)
     pairs = ch.client.query(
-        "SELECT l.des_exclusion_reason, v.des_exclusion_reason FROM fld_bizlgn.lgn_v_lead AS l "
+        "SELECT l.des_status, toString(v.des_decision), l.des_exclusion_reason, v.des_exclusion_reason "
+        "FROM fld_bizlgn.lgn_v_lead AS l "
         "INNER JOIN fld_bizlgn.biz_lead_validation AS v ON v.pk_business_id = toString(l.pk_business_id) "
-        "AND v.pk_profile = l.pk_profile WHERE l.des_status = 'Auto-Excluded' AND v.des_decision = 'Auto-Excluded'").result_rows
-    assert all(a == b for a, b in pairs), pairs
+        f"AND v.pk_profile = l.pk_profile WHERE l.des_status IN {EXCLUDED_SQL} AND v.des_decision IN {EXCLUDED_SQL}").result_rows
+    assert all(a == b and c == d for a, b, c, d in pairs), pairs
     words = [w for (w,) in ch.client.query("SELECT des_exclusion_reason FROM fld_bizlgn.lgn_v_lead "
-                                           "WHERE des_status = 'Auto-Excluded'").result_rows]
+                                           f"WHERE des_status IN {EXCLUDED_SQL}").result_rows]
     assert words and all(w and "_" not in w for w in words), words                # words, never a bare gate code
     pages = [p for (p,) in ch.client.query("SELECT des_competitor_brand_pages FROM fld_bizlgn.lgn_v_lead "
                                             "WHERE des_competitor_brands != ''").result_rows]
@@ -582,7 +586,7 @@ def test_a_published_lead_that_turns_out_a_customer_is_disqualified(ch):
     row = {"run_id": "rematch", "business_id": lead, "country": "AT", "match_pass": "REMATCH",
            "origin": "AUTO", "outcome": "CUSTOMER", "signal": "VAT"}
     ch.insert("customer_match_out", [row])
-    assert status() == "Auto-Excluded"
+    assert status() == "Excluded in validation"
     ch.insert("customer_match_out", [{**row, "run_id": "sf", "origin": "SALESFORCE", "signal": None}])
     assert status() == "Published"
 
@@ -815,32 +819,32 @@ def test_dates_written_do_not_depend_on_the_machine_time_zone(ch, monkeypatch):
     assert off < 60
 
 
-def test_zz_migration_of_the_lead_status_values(ch):
-    """2026-12-17_lead_status_values.sql on a table with the old values (last: it rewrites the table's decisions)."""
+def test_zz_migration_of_the_excluded_statuses(ch):
+    """2026-12-24_excluded_by_phase.sql on a table with Auto-Excluded (last: it rewrites the table's decisions): each
+    becomes the Excluded in … the view gives it."""
     import re
-    old = "Enum8('PENDING' = 1, 'ACCEPTED' = 2, 'EXCLUDED' = 3)"
+    old = "Enum8('Pending' = 1, 'Auto-Excluded' = 2, 'Approved' = 3, 'Rejected' = 4)"
     t = "fld_bizlgn.biz_lead_validation"
     counts = lambda: dict(ch.client.query(f"SELECT toString(des_decision), count() FROM {t} GROUP BY 1").result_rows)  # noqa: E731
-    ch.command(f"ALTER TABLE {t} UPDATE des_decision = 'Pending' WHERE des_decision = 'Auto-Excluded' SETTINGS mutations_sync = 2")
-    [(lead, country)] = ch.client.query(                  # a lead the engine excluded, Pending in the table
-        "SELECT pk_business_id, des_country FROM fld_bizlgn.lgn_v_lead WHERE des_status = 'Auto-Excluded' "
-        "AND des_decision IS NULL ORDER BY pk_business_id LIMIT 1").result_rows
-    ch.insert("biz_lead_validation", [{"business_id": lead, "profile": "POOL_SPECIALIST", "country": country, "run_id": "r",
-                                       "decision": "Pending", "reviewed_by": "ops"}])
+    for status in ENGINE_EXCLUDED:                         # a lead of each phase without a row gets one, as the engine's
+        found = ch.client.query(
+            "SELECT pk_business_id, des_country FROM fld_bizlgn.lgn_v_lead WHERE des_status = %(s)s "
+            "AND des_decision IS NULL ORDER BY pk_business_id LIMIT 1", parameters={"s": status}).result_rows
+        for lead, country in found:
+            ch.insert("biz_lead_validation", [{"business_id": lead, "profile": "POOL_SPECIALIST", "country": country,
+                                               "run_id": "r", "decision": status, "reviewed_by": "ops"}])
     before = counts()
+    assert sum(before.get(s, 0) for s in ENGINE_EXCLUDED) > 0, before
     final = ch.client.query("SELECT type FROM system.columns WHERE database = 'fld_bizlgn' AND table = 'biz_lead_validation' "
                             "AND name = 'des_decision'").result_rows
     ch.command(f"ALTER TABLE {t} MODIFY COLUMN des_decision String SETTINGS mutations_sync = 2")
-    ch.command(f"ALTER TABLE {t} UPDATE des_decision = transform(des_decision, ['Pending', 'Approved', 'Rejected'], "
-               "['PENDING', 'ACCEPTED', 'EXCLUDED']) WHERE 1 SETTINGS mutations_sync = 2")
+    ch.command(f"ALTER TABLE {t} UPDATE des_decision = 'Auto-Excluded' WHERE des_decision IN "
+               f"{EXCLUDED_SQL} SETTINGS mutations_sync = 2")
     ch.command(f"ALTER TABLE {t} MODIFY COLUMN des_decision {old} SETTINGS mutations_sync = 2")
-    sql = (Path(__file__).resolve().parents[3] / "governance/migrations/2026-12-17_lead_status_values.sql").read_text()
+    sql = (Path(__file__).resolve().parents[3] / "governance/migrations/2026-12-24_excluded_by_phase.sql").read_text()
     for stmt in re.sub(r"(?m)^--.*$", "", sql).split(";"):
         if stmt.strip():
             ch.command(stmt)
-    after = counts()
-    assert set(after) <= {"Pending", "Auto-Excluded", "Approved", "Rejected"} and after.get("Auto-Excluded")
-    assert after.get("Pending", 0) + after["Auto-Excluded"] == before["Pending"]
-    assert (after.get("Approved"), after.get("Rejected")) == (before.get("Approved"), before.get("Rejected"))
+    assert counts() == before
     assert ch.client.query("SELECT type FROM system.columns WHERE database = 'fld_bizlgn' AND table = 'biz_lead_validation' "
                            "AND name = 'des_decision'").result_rows == final
